@@ -19,8 +19,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -28,6 +28,23 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      chunkSizeWarningLimit: 900,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 40},
+              {name: 'vendor-firebase', test: /node_modules[\\/](firebase|@firebase)[\\/]/, priority: 30},
+              {name: 'vendor-charts', test: /node_modules[\\/](recharts|d3-|victory-vendor)[\\/]/, priority: 25},
+              {name: 'vendor-motion', test: /node_modules[\\/]framer-motion[\\/]/, priority: 20},
+              {name: 'vendor-mediapipe', test: /node_modules[\\/]@mediapipe[\\/]/, priority: 20},
+              {name: 'vendor-icons', test: /node_modules[\\/]lucide-react[\\/]/, priority: 15},
+            ],
+          },
+        },
+      },
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
@@ -36,7 +53,7 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

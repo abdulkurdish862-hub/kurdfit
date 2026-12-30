@@ -636,5 +636,16 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(notifId);
     }
+
+    // ------------------------------------------------------------------
+    // Internal Functions v2 Rate-Limit & Idempotency Collections (Client Deny-All)
+    // ------------------------------------------------------------------
+    match /serverRateLimits/{docId} {
+      allow read, write: if false;
+    }
+
+    match /serverIdempotency/{docId} {
+      allow read, write: if false;
+    }
   }
 }

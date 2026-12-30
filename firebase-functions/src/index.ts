@@ -25,6 +25,8 @@ const ALLOWED_ORIGINS: string[] = [
   "https://ais-pre-xggsfgheugvuxkrfcl5efp-73666753103.europe-west3.run.app",
   "https://studied-network-2g33w.web.app",
   "https://studied-network-2g33w.firebaseapp.com",
+  "https://localhost",
+  "capacitor://localhost",
 ];
 
 // Limits & resiliency constants

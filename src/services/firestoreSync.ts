@@ -418,6 +418,96 @@ function valuesEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
+const REQUIRED_PROFILE_KEYS = [
+  "ownerId",
+  "name",
+  "email",
+  "role",
+  "tier",
+  "age",
+  "heightCm",
+  "weightKg",
+  "targetWeightKg",
+  "gender",
+  "activityLevel",
+  "goal",
+  "fastingSchedule",
+  "dietStyle",
+  "trainingDaysPerWeek",
+  "ramadanMode",
+  "onboardingComplete",
+  "isPro",
+  "dailyCalorieGoal",
+  "dailyProteinGoalG",
+  "dailyFatGoalG",
+  "dailyNetCarbLimitG",
+  "dailyWaterGoalMl",
+  "xp",
+  "streakDays",
+  "waterMl",
+  "ketoneMmol",
+  "glucoseMgDl",
+  "penaltyPushups",
+  "language",
+  "dialect",
+  "fontScale",
+  "boldText",
+  "highContrast",
+  "createdAt",
+  "updatedAt",
+] as const;
+
+function isFirestoreTimestampLike(v: unknown): boolean {
+  return Boolean(
+    v &&
+      typeof v === "object" &&
+      typeof (v as { toMillis?: unknown }).toMillis === "function"
+  );
+}
+
+function collectProfileRuleDiagnostics(
+  uid: string,
+  existing: Record<string, unknown>,
+  patchKeys: string[],
+  legacyKeys: string[],
+  desired: Record<string, unknown>
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...existing, ...desired };
+  for (const lk of legacyKeys) delete merged[lk];
+  const missingRequired = REQUIRED_PROFILE_KEYS.filter(
+    (k) => k !== "updatedAt" && !(k in merged)
+  );
+  const badTypes: string[] = [];
+  if (typeof existing.ownerId !== "string" || existing.ownerId !== uid) {
+    badTypes.push(`ownerId:${typeof existing.ownerId}:matches=${existing.ownerId === uid}`);
+  }
+  if (typeof existing.role !== "string" || !["user", "admin"].includes(existing.role)) {
+    badTypes.push(`role:${String(existing.role)}`);
+  }
+  if (typeof existing.email !== "string" || existing.email.length < 3 || existing.email.length > 160) {
+    badTypes.push(`email:${typeof existing.email}:len=${typeof existing.email === "string" ? existing.email.length : -1}`);
+  }
+  if (!isFirestoreTimestampLike(existing.createdAt)) {
+    badTypes.push(`createdAt:${typeof existing.createdAt}`);
+  }
+  for (const optKey of ["gogginsPaidUntilIso", "bannedUntilIso", "banReason"] as const) {
+    if (optKey in existing && existing[optKey] !== null) {
+      const val = existing[optKey];
+      const maxLen = optKey === "banReason" ? 200 : 40;
+      if (typeof val !== "string" || val.length > maxLen) {
+        badTypes.push(`${optKey}:${typeof val}:len=${typeof val === "string" ? val.length : -1}`);
+      }
+    }
+  }
+  return {
+    patchKeys,
+    legacyKeys: legacyKeys.slice(0, 20),
+    missingRequired,
+    badTypes,
+    existingKeyCount: Object.keys(existing).length,
+  };
+}
+
 export async function updateProfileDoc(
   uid: string,
   profile: UserProfile,
@@ -461,7 +551,6 @@ export async function updateProfileDoc(
   // Self-heal deprecated legacy keys so strict hasOnly schema checks pass
   const legacyKeys = Object.keys(existing).filter((k) => !ALLOWED_PROFILE_KEYS.has(k));
   if (legacyKeys.length > 0) {
-    console.warn("Removing deprecated profile fields during sync:", legacyKeys.slice(0, 20));
     for (const legacyKey of legacyKeys.slice(0, 20)) {
       patch[legacyKey] = deleteField();
       changedCount += 1;
@@ -476,14 +565,18 @@ export async function updateProfileDoc(
   try {
     await updateDoc(ref, patch);
   } catch (error) {
-    console.warn("Profile update diagnostic (keys only):", {
-      patchKeys: Object.keys(patch),
-      hasOwnerId: typeof existing.ownerId === "string",
-      hasRole: typeof existing.role === "string",
-      hasEmail: typeof existing.email === "string",
-      hasCreatedAt: Boolean(existing.createdAt),
-    });
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    const diag = collectProfileRuleDiagnostics(
+      uid,
+      existing,
+      Object.keys(patch),
+      legacyKeys,
+      desired
+    );
+    const baseMsg = error instanceof Error ? error.message : String(error);
+    const enriched = new Error(
+      `${baseMsg} | diag=${JSON.stringify({ ...diag, tokenEmailVerified: emailVerified })}`
+    );
+    handleFirestoreError(enriched, OperationType.UPDATE, path);
   }
 }
 

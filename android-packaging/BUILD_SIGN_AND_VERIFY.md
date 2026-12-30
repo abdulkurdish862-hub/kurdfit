@@ -183,3 +183,22 @@ Then run **Actions → Build Android APK & AAB → Run workflow** and choose fla
 
 3. **Upload to Google Play Console:**
    - Upload `app-prod-release.aab` to the **Internal Testing** track first to verify Play Integrity App Check on a Play-signed install.
+
+---
+
+## 7. Lockfile Strategy & Reproducible Builds
+
+- This repository ships `.npmrc` (`legacy-peer-deps=true`, `audit=false`, `fund=false`) alongside `bun.lock` so `npm install` and GitHub Actions resolve cleanly without `ERESOLVE` errors between `@firebase/eslint-plugin-security-rules` / `@typescript-eslint/*` and `typescript@7.x`.
+- To switch to fully locked npm CI installs, run `npm install --package-lock-only` once locally and commit the generated `package-lock.json` — `.github/workflows/android-apk.yml` automatically detects it and uses `npm ci --legacy-peer-deps`.
+- `vite.config.ts` uses `import.meta.dirname` and Rolldown `codeSplitting` groups (`vendor-react`, `vendor-firebase`, `vendor-charts`, `vendor-motion`, `vendor-mediapipe`, `vendor-icons`) for fast, warning-free WebView bundles.
+
+---
+
+## 8. Firebase Billing Budget Alerts & Abuse Protection
+
+1. Open **Google Cloud Console → Billing → Budgets & alerts** for project `studied-network-2g33w`.
+2. Create a monthly budget alert (e.g., `$10` / `$25` / `$50`) with email notifications at **50%**, **90%**, and **100%** actual and forecasted spend.
+3. In **Firebase Console → App Check**, enforce **Play Integrity** for **Cloud Functions** (`doctorChatProxy`, `analyzeMealProxy`) and keep `GEMINI_API_KEY` exclusively in Secret Manager (`firebase functions:secrets:set GEMINI_API_KEY`).
+4. Review and harden `firestore.rules` before broad public release (especially migrating client-managed `tier`, `isPro`, and `freeProUntilIso` upgrades to verified server webhooks/functions).
+5. Create a **Cloud Monitoring** log alert filtering `jsonPayload.anomaly=true` to catch burst rate-limit hits, daily quota spikes, or missing App Check tokens without logging any prompts or PII.
+

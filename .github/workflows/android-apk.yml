@@ -24,6 +24,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-build-${{ github.ref }}-${{ github.event.inputs.flavor || 'staging' }}-${{ github.event.inputs.build_type || 'debug' }}
+  cancel-in-progress: true
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -51,63 +55,92 @@ jobs:
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006"
 
-      - name: Detect Node app & install dependencies
+      - name: Detect exact web app root
+        id: detect_root
         run: |
-          if [ -f "package.json" ]; then
-            APP_DIR="."
-          elif [ -f "src/package.json" ]; then
-            APP_DIR="src"
-          else
-            echo "ERROR: package.json not found in repository root or src/."
+          APP_DIR=""
+          for cand in "." "src" "android-integration"; do
+            if [ -f "$cand/package.json" ]; then
+              APP_DIR="$cand"
+              break
+            fi
+          done
+          if [ -z "$APP_DIR" ]; then
+            echo "ERROR: Could not locate package.json in root (.), src/, or android-integration/."
             exit 1
           fi
-          echo "Detected Node app directory: $APP_DIR"
-          cd "$APP_DIR"
+          echo "Detected APP_DIR=$APP_DIR"
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          echo "app_dir=$APP_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies (lockfile-aware, zero ERESOLVE)
+        working-directory: ${{ env.APP_DIR }}
+        run: |
           if [ -f "package-lock.json" ]; then
-            echo "Found package-lock.json -> running npm ci --legacy-peer-deps"
-            npm ci --legacy-peer-deps
+            echo "Using package-lock.json -> npm ci --legacy-peer-deps"
+            npm ci --no-audit --no-fund --legacy-peer-deps
           elif [ -f "pnpm-lock.yaml" ]; then
-            echo "Found pnpm-lock.yaml -> running pnpm install --frozen-lockfile"
+            echo "Using pnpm-lock.yaml -> pnpm install --frozen-lockfile"
             corepack enable
             pnpm install --frozen-lockfile
           elif [ -f "yarn.lock" ]; then
-            echo "Found yarn.lock -> running yarn install --frozen-lockfile"
+            echo "Using yarn.lock -> yarn install --frozen-lockfile"
             corepack enable
             yarn install --frozen-lockfile
           else
-            echo "No npm/pnpm/yarn lockfile found (e.g. bun.lock or fresh repo) -> running npm install --legacy-peer-deps"
+            echo "No npm/pnpm/yarn lockfile found (repo ships bun.lock or clean checkout) -> npm install --legacy-peer-deps"
             npm install --no-audit --no-fund --legacy-peer-deps
           fi
 
-      - name: Run unit tests
-        run: npx tsx --test src/utils/*.test.ts
+      - name: Type-check & run unit tests
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          npx tsc --noEmit
+          if ls src/utils/*.test.ts >/dev/null 2>&1; then
+            npx tsx --test src/utils/*.test.ts
+          else
+            echo "No unit tests found under src/utils/*.test.ts; skipping."
+          fi
 
-      - name: Build web bundle (flavor-aware, zero secret keys)
+      - name: Build web bundle (HTTPS-only API base, zero secret keys)
+        working-directory: ${{ env.APP_DIR }}
         env:
           VITE_API_BASE_URL: ${{ env.FLAVOR == 'prod' && vars.PROD_API_BASE_URL || vars.STAGING_API_BASE_URL }}
         run: |
           if [ -z "$VITE_API_BASE_URL" ]; then
-            echo "WARNING: VITE_API_BASE_URL is empty. Set repo variable STAGING_API_BASE_URL / PROD_API_BASE_URL to an HTTPS endpoint."
+            echo "WARNING: VITE_API_BASE_URL is empty. Configure repo variable STAGING_API_BASE_URL / PROD_API_BASE_URL with an HTTPS endpoint."
           elif [[ ! "$VITE_API_BASE_URL" =~ ^https:// ]]; then
-            echo "ERROR: VITE_API_BASE_URL must use HTTPS."
+            echo "ERROR: VITE_API_BASE_URL must start with https:// (cleartext HTTP is disabled)."
             exit 1
           fi
           npm run build
-          test -d dist/assets/aistudio || (echo "ERROR: dist/assets/aistudio missing" && exit 1)
+          test -d dist || (echo "ERROR: dist/ was not produced by npm run build." && exit 1)
+          if [ -d "public/assets/aistudio" ]; then
+            test -d dist/assets/aistudio || (echo "ERROR: dist/assets/aistudio missing from build output." && exit 1)
+          fi
 
-      - name: Install Capacitor CLI & Android shell
+      - name: Install Capacitor CLI & sync Android shell
+        working-directory: ${{ env.APP_DIR }}
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
-          npx cap add android
+          npm install --no-save --no-audit --no-fund --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
           npx cap sync android
 
       - name: Apply hardened Android security configs
+        working-directory: ${{ env.APP_DIR }}
         run: |
           mkdir -p android/app/src/main/res/xml
-          cp android-packaging/network_security_config.xml android/app/src/main/res/xml/network_security_config.xml
-          cp android-packaging/app.build.gradle.kts android/app/build.gradle.kts
-          cp android-packaging/proguard-rules.pro android/app/proguard-rules.pro
-          echo "NOTE: Verify android/app/src/main/AndroidManifest.xml includes permissions and usesCleartextTraffic=false from android-packaging/AndroidManifest.permissions.xml"
+          if [ -f "android-packaging/network_security_config.xml" ]; then
+            cp android-packaging/network_security_config.xml android/app/src/main/res/xml/network_security_config.xml
+          fi
+          if [ -f "android-packaging/app.build.gradle.kts" ]; then
+            cp android-packaging/app.build.gradle.kts android/app/build.gradle.kts
+          fi
+          if [ -f "android-packaging/proguard-rules.pro" ]; then
+            cp android-packaging/proguard-rules.pro android/app/proguard-rules.pro
+          fi
           node -e '
             const fs = require("fs");
             const p = "android/app/src/main/AndroidManifest.xml";
@@ -133,30 +166,43 @@ jobs:
             fs.writeFileSync(p, xml);
           '
 
-      - name: Decode google-services.json from GitHub Secret
+      - name: Validate & decode Firebase google-services.json
+        working-directory: ${{ env.APP_DIR }}
         env:
           GOOGLE_SERVICES_B64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -z "$GOOGLE_SERVICES_B64" ]; then
-            echo "ERROR: Set ANDROID_GOOGLE_SERVICES_JSON_BASE64 in GitHub repository secrets before building."
+            echo "::error::Missing secret ANDROID_GOOGLE_SERVICES_JSON_BASE64. Download google-services.json from Firebase Console (package com.kurdfit.app / com.kurdfit.app.staging), run 'base64 -w0 google-services.json', and add it under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
           echo "$GOOGLE_SERVICES_B64" | base64 --decode > android/app/google-services.json
+          node -e 'JSON.parse(require("fs").readFileSync("android/app/google-services.json", "utf8"));' || {
+            echo "::error::ANDROID_GOOGLE_SERVICES_JSON_BASE64 did not decode to valid JSON."
+            exit 1
+          }
 
-      - name: Decode release keystore outside Git (release builds only)
+      - name: Validate & decode release keystore (release-apk & play-aab only)
         if: env.BUILD_TYPE != 'debug'
         env:
           KEYSTORE_B64: ${{ secrets.KURDFIT_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KURDFIT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KURDFIT_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KURDFIT_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "ERROR: Set KURDFIT_KEYSTORE_BASE64, KURDFIT_KEYSTORE_PASSWORD, KURDFIT_KEY_ALIAS, KURDFIT_KEY_PASSWORD secrets for release builds."
+          MISSING=""
+          [ -z "$KEYSTORE_B64" ] && MISSING="$MISSING KURDFIT_KEYSTORE_BASE64"
+          [ -z "$KS_PASS" ] && MISSING="$MISSING KURDFIT_KEYSTORE_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && MISSING="$MISSING KURDFIT_KEY_ALIAS"
+          [ -z "$KEY_PASS" ] && MISSING="$MISSING KURDFIT_KEY_PASSWORD"
+          if [ -n "$MISSING" ]; then
+            echo "::error::Release build ($BUILD_TYPE) requires GitHub Secrets:$MISSING"
             exit 1
           fi
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/kurdfit-release.jks"
           echo "KURDFIT_KEYSTORE_PATH=$RUNNER_TEMP/kurdfit-release.jks" >> "$GITHUB_ENV"
 
       - name: Build Android artifact via Gradle
-        working-directory: android
+        working-directory: ${{ env.APP_DIR }}/android
         env:
           STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
           PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL }}
@@ -171,47 +217,58 @@ jobs:
             FLAVOR_CAP="Staging"
           fi
           if [ "$BUILD_TYPE" = "play-aab" ]; then
-            ./gradlew "bundle${FLAVOR_CAP}Release" --no-daemon
+            ./gradlew "bundle${FLAVOR_CAP}Release" --no-daemon --stacktrace
           elif [ "$BUILD_TYPE" = "release-apk" ]; then
-            ./gradlew "assemble${FLAVOR_CAP}Release" --no-daemon
+            ./gradlew "assemble${FLAVOR_CAP}Release" --no-daemon --stacktrace
           else
-            ./gradlew "assemble${FLAVOR_CAP}Debug" --no-daemon
+            ./gradlew "assemble${FLAVOR_CAP}Debug" --no-daemon --stacktrace
           fi
 
-      - name: Scan built APK/AAB & dist for secret key leaks
+      - name: Scan dist/ and APK/AAB for secret key leaks
+        working-directory: ${{ env.APP_DIR }}
         run: |
-          if grep -rnIE 'GEMINI_API_KEY' dist/ 2>/dev/null; then
-            echo "FAIL: GEMINI_API_KEY reference found in dist/!"
+          if grep -rnIE 'GEMINI_API_KEY|generativelanguage\.googleapis\.com' dist/ 2>/dev/null; then
+            echo "::error::FAIL: Secret key reference or direct Gemini endpoint found in dist/!"
             exit 1
           fi
-          FIREBASE_PUBLIC_KEY=$(node -e 'const c=require("./firebase-applet-config.json"); console.log(c.apiKey || "");')
+          FIREBASE_PUBLIC_KEY=""
+          if [ -f "firebase-applet-config.json" ]; then
+            FIREBASE_PUBLIC_KEY=$(node -e 'const c=require("./firebase-applet-config.json"); console.log(c.apiKey || "");')
+          fi
           UNEXPECTED_DIST_KEYS=$(grep -rhoE 'AIza[0-9A-Za-z_-]{30,}' dist/ 2>/dev/null | sort -u | grep -vxF "$FIREBASE_PUBLIC_KEY" || true)
           if [ -n "$UNEXPECTED_DIST_KEYS" ]; then
-            echo "FAIL: Unexpected API key(s) found in dist/!"
+            echo "::error::FAIL: Unexpected AIza API key found in dist/!"
             exit 1
           fi
           ARTIFACT=$(find android/app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \) | head -n 1)
-          echo "Inspecting $ARTIFACT"
-          if unzip -p "$ARTIFACT" "assets/public/assets/*.js" 2>/dev/null | grep -qE 'GEMINI_API_KEY'; then
-            echo "FAIL: GEMINI_API_KEY found inside APK/AAB JS bundle!"
+          if [ -z "$ARTIFACT" ]; then
+            echo "::error::No APK or AAB found under android/app/build/outputs."
+            exit 1
+          fi
+          echo "Scanning artifact: $ARTIFACT"
+          if unzip -p "$ARTIFACT" "assets/public/assets/*.js" 2>/dev/null | grep -qE 'GEMINI_API_KEY|generativelanguage\.googleapis\.com'; then
+            echo "::error::FAIL: GEMINI_API_KEY or direct Gemini endpoint found inside APK/AAB JS bundle!"
             exit 1
           fi
           UNEXPECTED_APK_KEYS=$(unzip -p "$ARTIFACT" "assets/public/assets/*.js" 2>/dev/null | grep -oE 'AIza[0-9A-Za-z_-]{30,}' | sort -u | grep -vxF "$FIREBASE_PUBLIC_KEY" || true)
           if [ -n "$UNEXPECTED_APK_KEYS" ]; then
-            echo "FAIL: Unexpected AIza key found inside APK/AAB JS bundle!"
+            echo "::error::FAIL: Unexpected AIza key found inside APK/AAB JS bundle!"
             exit 1
           fi
-          echo "PASS: Zero secret API keys detected (only public Firebase client identifier present)."
+          echo "PASS: Zero leaked secret API keys or direct Gemini endpoints detected."
 
-      - name: Remove temporary keystore
+      - name: Clean up temporary secrets
         if: always()
-        run: rm -f "$RUNNER_TEMP/kurdfit-release.jks" android/app/google-services.json
+        run: |
+          rm -f "$RUNNER_TEMP/kurdfit-release.jks"
+          rm -f "${APP_DIR:-.}/android/app/google-services.json"
 
       - name: Upload Android build artifact
         uses: actions/upload-artifact@v4
         with:
           name: kurdfit-${{ env.FLAVOR }}-${{ env.BUILD_TYPE }}
+          if-no-files-found: error
           path: |
-            android/app/build/outputs/apk/**/*.apk
-            android/app/build/outputs/bundle/**/*.aab
+            ${{ env.APP_DIR }}/android/app/build/outputs/apk/**/*.apk
+            ${{ env.APP_DIR }}/android/app/build/outputs/bundle/**/*.aab
           retention-days: 14
