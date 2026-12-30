@@ -64,8 +64,8 @@ jobs:
           echo "Detected Node app directory: $APP_DIR"
           cd "$APP_DIR"
           if [ -f "package-lock.json" ]; then
-            echo "Found package-lock.json -> running npm ci"
-            npm ci
+            echo "Found package-lock.json -> running npm ci --legacy-peer-deps"
+            npm ci --legacy-peer-deps
           elif [ -f "pnpm-lock.yaml" ]; then
             echo "Found pnpm-lock.yaml -> running pnpm install --frozen-lockfile"
             corepack enable
@@ -75,8 +75,8 @@ jobs:
             corepack enable
             yarn install --frozen-lockfile
           else
-            echo "No npm/pnpm/yarn lockfile found (e.g. bun.lock or fresh repo) -> running npm install"
-            npm install --no-audit --no-fund
+            echo "No npm/pnpm/yarn lockfile found (e.g. bun.lock or fresh repo) -> running npm install --legacy-peer-deps"
+            npm install --no-audit --no-fund --legacy-peer-deps
           fi
 
       - name: Run unit tests
@@ -97,7 +97,7 @@ jobs:
 
       - name: Install Capacitor CLI & Android shell
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           npx cap add android
           npx cap sync android
 
