@@ -22,6 +22,7 @@ import {
   readStoredReferralCodes,
   type DiscountErrorReason,
 } from "../utils/paymentDiscount";
+import { apiFetch } from "../utils/apiClient";
 import type {
   AppLanguage,
   FeatureItem,
@@ -390,12 +391,17 @@ export function FeaturesCommunityVipView({
     const finalPrice = priceBreakdown.valid
       ? priceBreakdown.finalPriceIqd
       : priceBreakdown.subtotalAfterPackageIqd;
+    const idemKey = `pay-${selectedPkg.id}-${selectedPay}-${Date.now()}`;
     try {
-      await fetch("/api/security/validate-payment", {
+      await apiFetch("/api/security/validate-payment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        language,
+        idempotencyKey: idemKey,
+        timeoutMs: 15_000,
+        maxRetries: 2,
         body: JSON.stringify({
-          idempotencyKey: `pay-${selectedPkg.id}-${selectedPay}-${Date.now()}`,
+          idempotencyKey: idemKey,
           method: selectedPay,
           plan: selectedPkg.id,
         }),

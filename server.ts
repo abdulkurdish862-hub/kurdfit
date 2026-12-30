@@ -311,6 +311,47 @@ async function startServer() {
     next();
   });
 
+  // Explicit CORS allowlist (permits Capacitor Android HTTPS WebView origins; never "*" on authenticated routes)
+  const buildAllowedOrigins = (): Set<string> => {
+    const allowed = new Set<string>([
+      "https://localhost",
+      "capacitor://localhost",
+      "https://ais-dev-xggsfgheugvuxkrfcl5efp-73666753103.europe-west3.run.app",
+      "https://ais-pre-xggsfgheugvuxkrfcl5efp-73666753103.europe-west3.run.app",
+      "https://studied-network-2g33w.web.app",
+      "https://studied-network-2g33w.firebaseapp.com",
+    ]);
+    if (process.env.APP_URL && /^https:\/\//i.test(process.env.APP_URL.trim())) {
+      allowed.add(process.env.APP_URL.trim().replace(/\/+$/, ""));
+    }
+    const extra = process.env.ALLOWED_ORIGINS || "";
+    for (const item of extra.split(",")) {
+      const cleaned = item.trim().replace(/\/+$/, "");
+      if (cleaned && /^https:\/\//i.test(cleaned)) allowed.add(cleaned);
+    }
+    return allowed;
+  };
+  const allowedOrigins = buildAllowedOrigins();
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-Firebase-AppCheck, X-Requested-With, X-Idempotency-Key"
+      );
+    }
+    if (req.method === "OPTIONS") {
+      res.status(origin && allowedOrigins.has(origin) ? 204 : 403).end();
+      return;
+    }
+    next();
+  });
+
   app.use(express.json({ limit: "6mb" }));
 
   // System endpoints

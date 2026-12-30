@@ -1,0 +1,193 @@
+name: Build Android APK & AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: "Build flavor (staging or prod)"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - prod
+      build_type:
+        description: "Build type (debug, release-apk, or play-aab)"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release-apk
+          - play-aab
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    env:
+      FLAVOR: ${{ github.event.inputs.flavor || 'staging' }}
+      BUILD_TYPE: ${{ github.event.inputs.build_type || 'debug' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npx tsx --test src/utils/*.test.ts
+
+      - name: Build web bundle (flavor-aware, zero secret keys)
+        env:
+          VITE_API_BASE_URL: ${{ env.FLAVOR == 'prod' && vars.PROD_API_BASE_URL || vars.STAGING_API_BASE_URL }}
+        run: |
+          if [ -z "$VITE_API_BASE_URL" ]; then
+            echo "WARNING: VITE_API_BASE_URL is empty. Set repo variable STAGING_API_BASE_URL / PROD_API_BASE_URL to an HTTPS endpoint."
+          elif [[ ! "$VITE_API_BASE_URL" =~ ^https:// ]]; then
+            echo "ERROR: VITE_API_BASE_URL must use HTTPS."
+            exit 1
+          fi
+          npm run build
+          test -d dist/assets/aistudio || (echo "ERROR: dist/assets/aistudio missing" && exit 1)
+
+      - name: Install Capacitor CLI & Android shell
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npx cap add android
+          npx cap sync android
+
+      - name: Apply hardened Android security configs
+        run: |
+          mkdir -p android/app/src/main/res/xml
+          cp android-packaging/network_security_config.xml android/app/src/main/res/xml/network_security_config.xml
+          cp android-packaging/app.build.gradle.kts android/app/build.gradle.kts
+          cp android-packaging/proguard-rules.pro android/app/proguard-rules.pro
+          echo "NOTE: Verify android/app/src/main/AndroidManifest.xml includes permissions and usesCleartextTraffic=false from android-packaging/AndroidManifest.permissions.xml"
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            if (!xml.includes("network_security_config")) {
+              xml = xml.replace(
+                "<application",
+                "<application\n        android:allowBackup=\"false\"\n        android:fullBackupContent=\"false\"\n        android:usesCleartextTraffic=\"false\"\n        android:networkSecurityConfig=\"@xml/network_security_config\""
+              );
+            }
+            const perms = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.POST_NOTIFICATIONS"
+            ];
+            for (const perm of perms) {
+              if (!xml.includes(perm)) {
+                xml = xml.replace("</manifest>", `    <uses-permission android:name="${perm}" />\n</manifest>`);
+              }
+            }
+            fs.writeFileSync(p, xml);
+          '
+
+      - name: Decode google-services.json from GitHub Secret
+        env:
+          GOOGLE_SERVICES_B64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_B64" ]; then
+            echo "ERROR: Set ANDROID_GOOGLE_SERVICES_JSON_BASE64 in GitHub repository secrets before building."
+            exit 1
+          fi
+          echo "$GOOGLE_SERVICES_B64" | base64 --decode > android/app/google-services.json
+
+      - name: Decode release keystore outside Git (release builds only)
+        if: env.BUILD_TYPE != 'debug'
+        env:
+          KEYSTORE_B64: ${{ secrets.KURDFIT_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ERROR: Set KURDFIT_KEYSTORE_BASE64, KURDFIT_KEYSTORE_PASSWORD, KURDFIT_KEY_ALIAS, KURDFIT_KEY_PASSWORD secrets for release builds."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/kurdfit-release.jks"
+          echo "KURDFIT_KEYSTORE_PATH=$RUNNER_TEMP/kurdfit-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build Android artifact via Gradle
+        working-directory: android
+        env:
+          STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL }}
+          KURDFIT_KEYSTORE_PASSWORD: ${{ secrets.KURDFIT_KEYSTORE_PASSWORD }}
+          KURDFIT_KEY_ALIAS: ${{ secrets.KURDFIT_KEY_ALIAS }}
+          KURDFIT_KEY_PASSWORD: ${{ secrets.KURDFIT_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ "$FLAVOR" = "prod" ]; then
+            FLAVOR_CAP="Prod"
+          else
+            FLAVOR_CAP="Staging"
+          fi
+          if [ "$BUILD_TYPE" = "play-aab" ]; then
+            ./gradlew "bundle${FLAVOR_CAP}Release" --no-daemon
+          elif [ "$BUILD_TYPE" = "release-apk" ]; then
+            ./gradlew "assemble${FLAVOR_CAP}Release" --no-daemon
+          else
+            ./gradlew "assemble${FLAVOR_CAP}Debug" --no-daemon
+          fi
+
+      - name: Scan built APK/AAB & dist for secret key leaks
+        run: |
+          if grep -rnIE 'GEMINI_API_KEY' dist/ 2>/dev/null; then
+            echo "FAIL: GEMINI_API_KEY reference found in dist/!"
+            exit 1
+          fi
+          FIREBASE_PUBLIC_KEY=$(node -e 'const c=require("./firebase-applet-config.json"); console.log(c.apiKey || "");')
+          UNEXPECTED_DIST_KEYS=$(grep -rhoE 'AIza[0-9A-Za-z_-]{30,}' dist/ 2>/dev/null | sort -u | grep -vxF "$FIREBASE_PUBLIC_KEY" || true)
+          if [ -n "$UNEXPECTED_DIST_KEYS" ]; then
+            echo "FAIL: Unexpected API key(s) found in dist/!"
+            exit 1
+          fi
+          ARTIFACT=$(find android/app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \) | head -n 1)
+          echo "Inspecting $ARTIFACT"
+          if unzip -p "$ARTIFACT" "assets/public/assets/*.js" 2>/dev/null | grep -qE 'GEMINI_API_KEY'; then
+            echo "FAIL: GEMINI_API_KEY found inside APK/AAB JS bundle!"
+            exit 1
+          fi
+          UNEXPECTED_APK_KEYS=$(unzip -p "$ARTIFACT" "assets/public/assets/*.js" 2>/dev/null | grep -oE 'AIza[0-9A-Za-z_-]{30,}' | sort -u | grep -vxF "$FIREBASE_PUBLIC_KEY" || true)
+          if [ -n "$UNEXPECTED_APK_KEYS" ]; then
+            echo "FAIL: Unexpected AIza key found inside APK/AAB JS bundle!"
+            exit 1
+          fi
+          echo "PASS: Zero secret API keys detected (only public Firebase client identifier present)."
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kurdfit-release.jks" android/app/google-services.json
+
+      - name: Upload Android build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurdfit-${{ env.FLAVOR }}-${{ env.BUILD_TYPE }}
+          path: |
+            android/app/build/outputs/apk/**/*.apk
+            android/app/build/outputs/bundle/**/*.aab
+          retention-days: 14

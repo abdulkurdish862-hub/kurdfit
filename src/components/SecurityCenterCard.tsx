@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { apiFetch } from "../utils/apiClient";
 import type { AppLanguage, SecurityAuditLog } from "../types/kurdFit";
 
 interface SecurityCenterCardProps {
@@ -59,9 +60,9 @@ export function SecurityCenterCard({ language, userEmail }: SecurityCenterCardPr
   const loadStatus = async () => {
     try {
       const [mfaRes, audRes, secRes] = await Promise.all([
-        fetch("/api/security/mfa/status"),
-        fetch("/api/security/audit-logs"),
-        fetch("/api/security/status"),
+        apiFetch("/api/security/mfa/status", { language, maxRetries: 1 }),
+        apiFetch("/api/security/audit-logs", { language, maxRetries: 1 }),
+        apiFetch("/api/security/status", { language, maxRetries: 1 }),
       ]);
       if (mfaRes.ok) {
         const d = await mfaRes.json();
@@ -86,9 +87,10 @@ export function SecurityCenterCard({ language, userEmail }: SecurityCenterCardPr
   }, []);
 
   const issueSession = async () => {
-    const res = await fetch("/api/security/session/issue", {
+    const res = await apiFetch("/api/security/session/issue", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      language,
       body: JSON.stringify({
         deviceId: navigator.userAgent.slice(0, 40),
         userEmail: userEmail || "member@kurdfit.app",
@@ -110,9 +112,10 @@ export function SecurityCenterCard({ language, userEmail }: SecurityCenterCardPr
 
   const rotateSession = async () => {
     if (!sessionId) return;
-    const res = await fetch("/api/security/session/rotate", {
+    const res = await apiFetch("/api/security/session/rotate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      language,
       body: JSON.stringify({ sessionId }),
     });
     if (res.ok) {
@@ -123,9 +126,10 @@ export function SecurityCenterCard({ language, userEmail }: SecurityCenterCardPr
 
   const revokeSession = async () => {
     if (!sessionId) return;
-    const res = await fetch("/api/security/session/revoke", {
+    const res = await apiFetch("/api/security/session/revoke", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      language,
       body: JSON.stringify({ sessionId }),
     });
     if (res.ok) {
@@ -136,7 +140,7 @@ export function SecurityCenterCard({ language, userEmail }: SecurityCenterCardPr
   };
 
   const enrollMfa = async () => {
-    const res = await fetch("/api/security/mfa/enroll", { method: "POST" });
+    const res = await apiFetch("/api/security/mfa/enroll", { method: "POST", language });
     const d = await res.json();
     if (res.ok) {
       setMfaHint(d.secretHint);
@@ -151,9 +155,10 @@ export function SecurityCenterCard({ language, userEmail }: SecurityCenterCardPr
   };
 
   const verifyMfa = async () => {
-    const res = await fetch("/api/security/mfa/verify", {
+    const res = await apiFetch("/api/security/mfa/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      language,
       body: JSON.stringify({ code: mfaCode }),
     });
     if (res.ok) {
@@ -167,7 +172,7 @@ export function SecurityCenterCard({ language, userEmail }: SecurityCenterCardPr
   };
 
   const disableMfa = async () => {
-    const res = await fetch("/api/security/mfa/disable", { method: "POST" });
+    const res = await apiFetch("/api/security/mfa/disable", { method: "POST", language });
     if (res.ok) {
       setMfaEnabled(false);
       setMsg(isKu ? "MFA ناچالاک کرا." : isAr ? "تم تعطيل MFA." : "MFA disabled.");

@@ -28,6 +28,7 @@ import {
   writeStoredDiscountCodes,
   writeStoredReferralCodes,
 } from "../utils/paymentDiscount";
+import { apiFetch } from "../utils/apiClient";
 import type {
   AdminPushRecord,
   AdminTabId,
@@ -308,14 +309,14 @@ export function AdminPanelView({
   }, [branding]);
 
   useEffect(() => {
-    fetch("/api/admin/push-notifications/history")
+    apiFetch("/api/admin/push-notifications/history", { language, maxRetries: 1 })
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.history)) setPushHistory(d.history);
         if (typeof d.registeredDevices === "number") setRegisteredDevices(d.registeredDevices);
       })
       .catch(() => {});
-    fetch("/api/app-version")
+    apiFetch("/api/app-version", { language, maxRetries: 1 })
       .then((r) => r.json())
       .then((d) => {
         if (d.version) setAppVersion(String(d.version));
@@ -545,7 +546,7 @@ export function AdminPanelView({
   const runLiveHealthDiagnostics = async () => {
     const start = performance.now();
     try {
-      const r = await fetch("/api/health");
+      const r = await apiFetch("/api/health", { language, timeoutMs: 10_000, maxRetries: 1 });
       const d = await r.json();
       const latencyMs = Math.round(performance.now() - start);
       setHealthInfo({
@@ -589,9 +590,10 @@ export function AdminPanelView({
     onBroadcastNotification(item);
     if (sendAsPush) {
       try {
-        const res = await fetch("/api/admin/push-notifications/send", {
+        const res = await apiFetch("/api/admin/push-notifications/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          language,
           body: JSON.stringify({
             title: item.title,
             body: item.body,

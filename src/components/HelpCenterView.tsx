@@ -2,6 +2,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, LifeBuoy, Send, ShieldAlert, Sparkles } from "lucide-react";
 import { CloudeeAvatar } from "./CloudeeAvatar";
+import { apiFetch } from "../utils/apiClient";
 import type { AppLanguage, HelpTicket, UserProfile } from "../types/kurdFit";
 
 interface HelpCenterViewProps {
@@ -66,9 +67,12 @@ export function HelpCenterView({
     if (!escalateToAdmin) {
       // Doctor answers routine questions automatically
       try {
-        const res = await fetch("/api/ai/chat", {
+        const res = await apiFetch("/api/ai/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          language,
+          timeoutMs: 18_000,
+          maxRetries: 1,
           body: JSON.stringify({
             message: message.trim(),
             language: isAr ? "en" : language,

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copy to: android/app/src/main/res/xml/network_security_config.xml
+  Disables all cleartext (HTTP) traffic globally and trusts only system CAs in release builds.
+-->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false">
+    <trust-anchors>
+      <certificates src="system" />
+    </trust-anchors>
+  </base-config>
+
+  <!-- Explicit HTTPS-only policy for Kurd Fit API & Firebase domains -->
+  <domain-config cleartextTrafficPermitted="false">
+    <domain includeSubdomains="true">run.app</domain>
+    <domain includeSubdomains="true">cloudfunctions.net</domain>
+    <domain includeSubdomains="true">googleapis.com</domain>
+    <domain includeSubdomains="true">firebaseapp.com</domain>
+    <domain includeSubdomains="true">web.app</domain>
+    <!-- Optional certificate pinning (update pins before rotation):
+    <pin-set expiration="2027-12-31">
+      <pin digest="SHA-256">BASE64_PRIMARY_SPKI_PIN</pin>
+      <pin digest="SHA-256">BASE64_BACKUP_SPKI_PIN</pin>
+    </pin-set>
+    -->
+  </domain-config>
+</network-security-config>

@@ -9,6 +9,7 @@ import {
   playDailyRewardBox,
 } from "../utils/dailyReward";
 import { t } from "../utils/i18n";
+import { apiFetch } from "../utils/apiClient";
 import type { AppLanguage, DailyRewardState, KurdishDialect } from "../types/kurdFit";
 
 interface DailyChestModalProps {
@@ -82,7 +83,11 @@ export function DailyChestModal({
     setEffectiveLastPlayedAt(pickLatestIso(rewardState.lastPlayedAt, localLockedAt));
 
     let cancelled = false;
-    void fetch(`/api/reward/status?key=${encodeURIComponent(accountKey)}`)
+    void apiFetch(`/api/reward/status?key=${encodeURIComponent(accountKey)}`, {
+      language,
+      timeoutMs: 10_000,
+      maxRetries: 1,
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data) return;
@@ -124,9 +129,12 @@ export function DailyChestModal({
     let lockedAtIso: string;
 
     try {
-      const res = await fetch("/api/reward/play", {
+      const res = await apiFetch("/api/reward/play", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        language,
+        timeoutMs: 12_000,
+        maxRetries: 1,
         body: JSON.stringify({ key: accountKey, chosenBoxIndex: idx }),
       });
       const data = await res.json();

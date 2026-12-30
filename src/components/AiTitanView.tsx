@@ -1,6 +1,7 @@
 import { useState, useRef, useMemo, useEffect, type ChangeEvent, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { useGlobalAudio } from "../contexts/AudioPlayerContext";
+import { apiFetch } from "../utils/apiClient";
 import {
   Send,
   Camera,
@@ -189,9 +190,12 @@ export function AiTitanView({
     setAutoMood("thinking");
 
     try {
-      const res = await fetch("/api/ai/chat", {
+      const res = await apiFetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        language,
+        timeoutMs: 25_000,
+        maxRetries: 2,
         body: JSON.stringify({
           message: trimmed,
           language,
@@ -299,9 +303,12 @@ export function AiTitanView({
         reader.readAsDataURL(file);
       });
 
-      const res = await fetch("/api/ai/food-analyze", {
+      const res = await apiFetch("/api/ai/food-analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        language,
+        timeoutMs: 30_000,
+        maxRetries: 1,
         body: JSON.stringify({
           imageBase64: base64,
           mimeType: file.type || "image/jpeg",

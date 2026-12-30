@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo, type ChangeEvent } from "react";
+import { apiFetch } from "../utils/apiClient";
 import {
   Plus,
   Check,
@@ -178,9 +179,12 @@ export function GogginsGymView({
           : endpoint === "motivation-support"
             ? { mood: excuseInput || "پێویستم بە هاندانە", language }
             : { workout: { reps: totalReps, age, level, streakDays }, language };
-      const res = await fetch(`/api/ai/${endpoint}`, {
+      const res = await apiFetch(`/api/ai/${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        language,
+        timeoutMs: 20_000,
+        maxRetries: 1,
         body: JSON.stringify(body),
       });
       const d = await res.json();
