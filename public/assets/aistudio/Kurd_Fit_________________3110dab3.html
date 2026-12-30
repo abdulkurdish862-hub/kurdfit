@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ckb" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>کیتۆفیت | چوونە ژوورەوە</title>
+<meta name="claude:search" content="A Central Kurdish (Sorani) right-to-left login and sign-up page demo for a keto, nutrition and gym app. Green and white liquid glass design with sliding tabs, goal chips and live validation.">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--e:#059669;--e2:#10b981;--ink:#063b2b;--mut:#4d6f62;--bad:#b42318;--ease:cubic-bezier(.22,1.2,.36,1);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Vazirmatn,Tahoma,sans-serif;color:var(--ink);background:#f6fbf8;min-height:100vh;display:grid;place-items:center;padding:24px 16px;overflow-x:hidden}
+.blob{position:fixed;width:55vmax;height:55vmax;border-radius:50%;filter:blur(70px);opacity:.55;z-index:-2;animation:drift 22s ease-in-out infinite alternate}
+.b1{background:#6ee7b7;top:-20vmax;right:-10vmax}.b2{background:#d9f99d;bottom:-25vmax;left:-10vmax;animation-delay:-8s}.b3{background:#b7d3c0;top:30%;left:30%;width:35vmax;height:35vmax;animation-delay:-15s}
+@keyframes drift{to{transform:translate(8vmax,6vmax) scale(1.15)}}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;opacity:.06;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.85'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E")}
+main{width:100%;max-width:1040px;display:grid;grid-template-columns:1fr minmax(0,440px);gap:56px;align-items:center}
+.glass{background:linear-gradient(150deg,#ffffffc7,#ecfdf58c);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border:1px solid #fff;box-shadow:inset 0 1px 0 #fff,inset 0 -12px 30px #10b9810d,0 24px 60px -20px #05966940}
+.brand{display:inline-flex;align-items:center;gap:10px;padding:8px 18px 8px 10px;border-radius:99px;font-weight:900}
+.brand i{width:34px;height:34px;border-radius:50%;background:linear-gradient(140deg,var(--e2),#047857);display:grid;place-items:center;color:#fff;font-style:normal}
+h1{font-size:clamp(1.8rem,4vw,3.1rem);line-height:1.45;margin:22px 0 10px}
+.lead{color:var(--mut);line-height:1.9;max-width:42ch}
+.ring{width:190px;height:190px;border-radius:50%;margin:30px 0 22px;display:grid;place-items:center;background:conic-gradient(var(--e) 0 70%,#84cc16 0 95%,#bbf7d0 0);box-shadow:0 24px 50px -18px #05966980}
+.ring div{width:146px;height:146px;border-radius:50%;display:grid;place-content:center;text-align:center;font-size:.85rem}
+.ring b{font-size:2rem;color:var(--e)}
+.pills{display:flex;flex-wrap:wrap;gap:10px}.pills span{padding:8px 14px;border-radius:99px;font-size:.85rem;animation:float 6s ease-in-out infinite alternate}
+.pills span:nth-child(2){animation-delay:-2s}.pills span:nth-child(3){animation-delay:-4s}
+@keyframes float{to{transform:translateY(-7px)}}
+.card{position:relative;border-radius:32px;padding:26px;animation:in .8s var(--ease) both}
+.card::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:2px;pointer-events:none;background:radial-gradient(240px at var(--x,80%) var(--y,0%),#10b981,transparent 70%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+@keyframes in{from{opacity:0;transform:translateY(24px) scale(.97)}}
+.st{animation:in .7s var(--ease) both;animation-delay:calc(var(--i)*70ms)}
+.tabs{position:relative;display:grid;grid-template-columns:1fr 1fr;background:#05966914;border-radius:99px;padding:5px;margin-bottom:20px}
+.ind{position:absolute;top:5px;bottom:5px;right:5px;width:calc(50% - 5px);border-radius:99px;transition:transform .55s var(--ease)}
+.signup .ind{transform:translateX(-100%)}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+.tabs button{position:relative;padding:10px 4px;font-weight:700;font-size:.92rem}
+.more{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .55s var(--ease),visibility .55s,opacity .3s;opacity:0}
+.more>div{overflow:hidden;min-height:0}.signup .more{grid-template-rows:1fr;visibility:visible;opacity:1}
+.f{position:relative;margin-bottom:6px}
+.f input{width:100%;font:inherit;height:58px;padding:20px 16px 4px;border-radius:18px;border:1.5px solid #05966930;background:#ffffffb3;color:var(--ink);outline:0;transition:.25s}
+.f label{position:absolute;right:17px;top:17px;color:var(--mut);pointer-events:none;transition:.25s var(--ease)}
+.f input:focus{border-color:var(--e);box-shadow:0 0 0 4px #10b98130;background:#fff}
+.f input:focus+label,.f input:not(:placeholder-shown)+label{top:5px;font-size:.73rem;color:var(--e)}
+.f.bad input{border-color:var(--bad)}.f.ok input{border-color:var(--e2)}
+.msg{font-size:.77rem;min-height:20px;padding:2px 6px;color:var(--bad)}.ok .msg{color:#047857}
+.eye{position:absolute;left:8px;top:14px;font-size:.78rem;padding:5px 10px;border-radius:10px;color:var(--e);font-weight:700}
+#pw{padding-left:80px}
+.row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:.83rem;margin:4px 0 16px}
+.row label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.row input{appearance:none;width:21px;height:21px;border-radius:7px;border:1.5px solid #05966970;background:#ffffffaa;display:grid;place-content:center;cursor:pointer}
+.row input:checked{background:var(--e);border-color:var(--e)}.row input:checked::after{content:"✓";color:#fff;font-size:14px}
+.signup .row a{display:none}
+a{color:var(--e);font-weight:700;text-decoration:none}
+.q{font-size:.85rem;margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:2px}
+.chips button{padding:8px 14px;border-radius:99px;font-size:.84rem;border:1px solid #05966940;background:#ffffffa6;transition:.3s var(--ease)}
+.chips button[aria-pressed=true]{background:var(--e);color:#fff;box-shadow:0 8px 18px -8px var(--e)}
+.cta{width:100%;height:56px;border-radius:18px;color:#fff;font-weight:700;display:flex;gap:10px;justify-content:center;align-items:center;background:radial-gradient(150px at var(--bx,50%) var(--by,50%),#34d399aa,transparent),linear-gradient(135deg,#047857,#059669);box-shadow:inset 0 1px 0 #ffffff66,0 14px 28px -12px var(--e);transition:transform .35s var(--ease)}
+button:active{transform:scale(.95)}
+button:focus-visible,a:focus-visible,.row input:focus-visible{outline:3px solid var(--e2);outline-offset:2px}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid #fff6;border-top-color:#fff;animation:s .7s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
+.or{text-align:center;font-size:.78rem;color:var(--mut);margin:16px 0 10px}
+.soc{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.soc button{padding:12px 8px;border-radius:16px;font-size:.8rem;font-weight:500;transition:.35s var(--ease);box-shadow:inset 0 1px 0 #fff,0 6px 16px -10px #05966966}
+.soc button{display:flex;align-items:center;justify-content:center;gap:8px}.soc svg{width:18px;height:18px;flex:none}
+.soc button:last-child{grid-column:1/-1}.soc button:hover{transform:translateY(-2px);box-shadow:0 0 0 1px #10b98180,0 12px 24px -10px #10b981}
+#note{text-align:center;font-size:.8rem;min-height:22px;margin-top:10px;color:#047857}
+@media(max-width:860px){main{grid-template-columns:minmax(0,440px);justify-content:center;gap:24px}.ring,.lead{display:none}h1{font-size:1.5rem;margin:14px 0}}
+@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+<main>
+<section>
+ <div class="brand glass"><i>K</i><bdi>Kurd Fit</bdi></div>
+ <h1>خۆراکت بزانە،<br>هێزت ببینە</h1>
+ <p class="lead">ژەمەکانت تۆمار بکە، ماکرۆکانت بپێوە و ڕاهێنانەکانت لە یەک شوێندا بەدواداچوون بۆ بکە.</p>
+ <div class="ring" role="img" aria-label="نموونەی ماکرۆ: چەوری ٧٠٪، پرۆتین ٢٥٪، کاربۆهیدرات ٥٪"><div class="glass"><b>٧٠٪</b>چەوری<br>٢٥٪ پرۆتین • ٥٪ کارب</div></div>
+ <div class="pills"><span class="glass">چاودێری ماکرۆکان</span><span class="glass">دۆخی کیتۆسیس</span><span class="glass">تۆماری ڕاهێنان</span></div>
+</section>
+<div class="card glass" id="card">
+ <div class="tabs st" style="--i:1"><span class="ind glass"></span><button type="button" data-m="login" aria-pressed="true">چوونە ژوورەوە</button><button type="button" data-m="signup" aria-pressed="false">دروستکردنی هەژمار</button></div>
+ <form id="form" novalidate>
+  <div class="more"><div>
+   <div class="f"><input id="nm" placeholder=" " autocomplete="name"><label for="nm">ناوی تەواو</label><p class="msg" aria-live="polite"></p></div>
+  </div></div>
+  <div class="f st" style="--i:2"><input id="em" type="email" dir="ltr" placeholder=" " autocomplete="email"><label for="em">ئیمەیڵ</label><p class="msg" aria-live="polite"></p></div>
+  <div class="f st" style="--i:3"><input id="pw" type="password" dir="ltr" placeholder=" " autocomplete="current-password"><label for="pw">وشەی نهێنی</label><button type="button" class="eye" id="eye">پیشاندان</button><p class="msg" aria-live="polite"></p></div>
+  <div class="more"><div>
+   <p class="q">ئامانجەکانت هەڵبژێرە</p>
+   <div class="chips"><button type="button" aria-pressed="true">کیتۆ</button><button type="button" aria-pressed="false">زیادکردنی ماسولکە</button><button type="button" aria-pressed="false">دابەزاندنی چەوری</button></div>
+  </div></div>
+  <div class="row st" style="--i:4"><label><input type="checkbox">لەبیرم بێت</label><a href="#" id="forgot">وشەی نهێنیت لەبیر کردووە؟</a></div>
+  <button class="cta st" style="--i:5" id="cta">چوونە ژوورەوە</button>
+ </form>
+ <p class="or st" style="--i:6">یان بەم ڕێگایانە</p>
+ <div class="soc st" style="--i:7"><button type="button" class="glass"><i class="fa-brands fa-google" aria-hidden="true"></i>بەردەوام بە بە گوگڵ</button><button type="button" class="glass"><i class="fa-brands fa-apple" aria-hidden="true"></i>بەردەوام بە بە ئەپڵ</button><button type="button" class="glass">چوونە ژوورەوە بە ژمارەی مۆبایل / پاسکی</button></div>
+ <p id="note" role="status"></p>
+</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/js/fontawesome.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/js/brands.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+let mode='login',busy=false,timer;
+const rules={
+ nm:v=>v.trim().length<2?'تکایە ناوی تەواوت بنووسە':'',
+ em:v=>!v?'تکایە ئیمەیڵەکەت بنووسە':!/^\S+@\S+\.\S+$/.test(v)?'ئیمەیڵەکە دروست نییە، بۆ نموونە name@mail.com':'',
+ pw:v=>!v?'تکایە وشەی نهێنی بنووسە':mode==='signup'&&v.length<8?'وشەی نهێنی دەبێت لانیکەم ٨ پیت بێت':''
+};
+function check(id){const i=$('#'+id),f=i.parentElement,e=rules[id](i.value);f.classList.toggle('bad',!!e);f.classList.toggle('ok',!e);f.querySelector('.msg').textContent=e||'✓ دروستە';return !e}
+function reset(){all('.f').forEach(f=>{f.classList.remove('bad','ok');f.querySelector('.msg').textContent=''})}
+Object.keys(rules).forEach(id=>$('#'+id).addEventListener('input',()=>check(id)));
+all('.tabs button').forEach(b=>b.onclick=()=>{
+ if(busy)return;mode=b.dataset.m;const s=mode==='signup';
+ $('#card').classList.toggle('signup',s);
+ all('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+ $('#cta').textContent=b.textContent;$('#pw').autocomplete=s?'new-password':'current-password';
+ $('#note').textContent='';reset();
+});
+all('.chips button').forEach(b=>b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true'));
+$('#eye').onclick=e=>{const p=$('#pw'),show=p.type==='password';p.type=show?'text':'password';e.target.textContent=show?'شاردنەوە':'پیشاندان'};
+const say=t=>$('#note').textContent=t;
+$('#forgot').onclick=e=>{e.preventDefault();say('ئەمە نموونەیە: هیچ ئیمەیڵێک نانێردرێت.')};
+all('.soc button').forEach(b=>b.onclick=()=>say('ئەمە نموونەیە: ئەم ڕێگایە هێشتا نەبەستراوەتەوە.'));
+$('#form').onsubmit=e=>{
+ e.preventDefault();if(busy)return;
+ const ids=mode==='signup'?['nm','em','pw']:['em','pw'],bad=ids.filter(id=>!check(id));
+ if(bad.length){$('#'+bad[0]).focus();return}
+ busy=true;const c=$('#cta'),label=c.textContent;c.innerHTML='<span class="spin"></span>چاوەڕێ بە…';
+ clearTimeout(timer);timer=setTimeout(()=>{busy=false;c.textContent=label;say('فۆڕمەکە دروستە. ئەمە نموونەیە و هیچ زانیارییەک نەنێردرا.')},1400);
+};
+addEventListener('pointermove',e=>{for(const [el,x,y] of [[$('#card'),'--x','--y'],[$('#cta'),'--bx','--by']]){const r=el.getBoundingClientRect();el.style.setProperty(x,e.clientX-r.left+'px');el.style.setProperty(y,e.clientY-r.top+'px')}});
+</script>
+</body>
+</html>

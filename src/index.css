@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+@theme {
+  --color-lime-brand: #6CE52B;
+  --color-lime-deep: #5AD61F;
+  --color-obsidian: #0B0D0C;
+  --color-obsidian-soft: #141715;
+  --color-canvas: #FFFFFF;
+  --color-surface-muted: #F4F6F4;
+  --font-display: "Bricolage Grotesque", "Noto Kufi Arabic", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Kufi Arabic", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: "Noto Kufi Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+    background-color: #FFFFFF;
+    color: #0B0D0C;
+  }
+
+  html[dir="ltr"] {
+    font-family: "Plus Jakarta Sans", "Noto Kufi Arabic", system-ui, sans-serif;
+  }
+
+  html[dir="ltr"] .font-display-kf {
+    font-family: "Bricolage Grotesque", "Plus Jakarta Sans", system-ui, sans-serif;
+  }
+
+  html[dir="rtl"] .font-display-kf {
+    font-family: "Noto Kufi Arabic", "Bricolage Grotesque", system-ui, sans-serif;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Liquid Glass / iOS 27 Glass Surfaces */
+.liquid-glass {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.56) 100%);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 20px 50px -20px rgba(11, 13, 12, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(11, 13, 12, 0.04);
+}
+
+.liquid-glass-dark {
+  background: linear-gradient(145deg, rgba(20, 24, 21, 0.82) 0%, rgba(11, 13, 12, 0.92) 100%);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 28px 60px -20px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 28px rgba(108, 229, 43, 0.06);
+}
+
+.liquid-glass-lime {
+  background: linear-gradient(135deg, rgba(108, 229, 43, 0.92) 0%, rgba(90, 214, 31, 0.88) 100%);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 18px 40px -16px rgba(90, 214, 31, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.titan-aura-frame {
+  box-shadow:
+    0 0 0 1px rgba(108, 229, 43, 0.42),
+    0 0 42px -6px rgba(108, 229, 43, 0.45),
+    0 28px 65px -20px rgba(0, 0, 0, 0.78);
+}
+
+/* Marquee Infinite Scroll */
+@keyframes kf-marquee-ltr {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+.kf-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: kf-marquee-ltr 34s linear infinite;
+  will-change: transform;
+}
+
+.kf-marquee-wrap:hover .kf-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kf-marquee-track {
+    animation: none;
+  }
+}
+
+/* Accessibility High Contrast & Scale */
+html.kf-bold-text {
+  font-weight: 600;
+}
+
+html.kf-high-contrast body {
+  filter: contrast(1.16);
+}
+
+html.kf-high-contrast .liquid-glass {
+  background: #FFFFFF;
+  border-color: #0B0D0C;
+}
+
+/* Clean custom scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Tier UI Overhaul Backgrounds */
+.kf-tier-pro-bg {
+  background-image:
+    radial-gradient(600px circle at 12% 10%, rgba(34, 211, 238, 0.14), transparent 60%),
+    radial-gradient(500px circle at 88% 85%, rgba(16, 185, 129, 0.12), transparent 60%),
+    linear-gradient(rgba(34, 211, 238, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 38px 38px, 38px 38px;
+}
+
+.kf-tier-vip-bg {
+  background-image:
+    radial-gradient(680px circle at 15% 8%, rgba(245, 196, 81, 0.15), transparent 60%),
+    radial-gradient(540px circle at 85% 90%, rgba(180, 92, 42, 0.14), transparent 62%);
+}
+
+@keyframes kf-vip-gold-sweep {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
+.kf-vip-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.kf-vip-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 215, 115, 0.14), transparent);
+  pointer-events: none;
+  animation: kf-vip-gold-sweep 5.5s ease-in-out infinite;
+}
+
+@keyframes kf-auth-blob-drift {
+  to { transform: translate(6vmax, 4vmax) scale(1.12); }
+}
+
+.kf-auth-blob {
+  animation: kf-auth-blob-drift 20s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kf-vip-shimmer::after,
+  .kf-auth-blob {
+    animation: none;
+  }
+}

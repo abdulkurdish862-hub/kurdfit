@@ -1,0 +1,25 @@
+{
+  "name": "kurdfit-gemini-proxy-functions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hardened Firebase Functions v2 backend proxy for Kurd Fit Gemini requests with Secret Manager, App Check, Auth, and atomic Firestore rate limiting.",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "serve": "npm run build && firebase emulators:start --only functions,firestore,auth",
+    "deploy": "firebase deploy --only functions:doctorChatProxy,functions:analyzeMealProxy",
+    "logs": "firebase functions:log --only doctorChatProxy,analyzeMealProxy"
+  },
+  "dependencies": {
+    "@google/genai": "^2.4.0",
+    "firebase-admin": "^13.2.0",
+    "firebase-functions": "^6.3.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
+}

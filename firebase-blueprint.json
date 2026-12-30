@@ -1,0 +1,211 @@
+{
+  "entities": {
+    "UserProfileDoc": {
+      "title": "User Profile",
+      "description": "Private user fitness profile, macro targets, hydration, biometrics, and accessibility settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "tier": { "type": "string", "enum": ["standard", "pro", "vip"] },
+        "age": { "type": "number" },
+        "heightCm": { "type": "number" },
+        "weightKg": { "type": "number" },
+        "targetWeightKg": { "type": "number" },
+        "gender": { "type": "string", "enum": ["male", "female"] },
+        "activityLevel": { "type": "string", "enum": ["sedentary", "light", "moderate", "active", "athlete"] },
+        "goal": { "type": "string", "enum": ["keto_cut", "recomp", "muscle_gain", "fasting", "maintain"] },
+        "fastingSchedule": { "type": "string", "enum": ["none", "16_8", "18_6", "20_4", "omad", "ramadan"] },
+        "dietStyle": { "type": "string", "enum": ["keto", "low_carb", "high_protein", "carnivore", "balanced"] },
+        "trainingDaysPerWeek": { "type": "number" },
+        "ramadanMode": { "type": "boolean" },
+        "onboardingComplete": { "type": "boolean" },
+        "isPro": { "type": "boolean" },
+        "dailyCalorieGoal": { "type": "number" },
+        "dailyProteinGoalG": { "type": "number" },
+        "dailyFatGoalG": { "type": "number" },
+        "dailyNetCarbLimitG": { "type": "number" },
+        "dailyWaterGoalMl": { "type": "number" },
+        "xp": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "waterMl": { "type": "number" },
+        "ketoneMmol": { "type": "number" },
+        "glucoseMgDl": { "type": "number" },
+        "penaltyPushups": { "type": "number" },
+        "language": { "type": "string", "enum": ["ku", "ar", "en"] },
+        "dialect": { "type": "string", "enum": ["sorani", "badini"] },
+        "fontScale": { "type": "string", "enum": ["normal", "large", "xlarge", "xxlarge"] },
+        "boldText": { "type": "boolean" },
+        "highContrast": { "type": "boolean" },
+        "readNotificationIds": { "type": "array", "items": { "type": "string" } },
+        "freeProUntilIso": { "type": "string", "maxLength": 40 },
+        "bio": { "type": "string", "maxLength": 280 },
+        "avatarDataUrl": { "type": "string", "maxLength": 650000 },
+        "liteTrialUsed": { "type": "boolean" },
+        "liteTrialUntilIso": { "type": "string", "maxLength": 40 },
+        "gogginsTrialUsed": { "type": "boolean" },
+        "gogginsTrialUntilIso": { "type": "string", "maxLength": 40 },
+        "gogginsPaidUntilIso": { "type": "string", "maxLength": 40 },
+        "bannedUntilIso": { "type": "string", "maxLength": 40 },
+        "banReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "email", "role", "tier", "age", "heightCm", "weightKg",
+        "targetWeightKg", "gender", "activityLevel", "goal", "fastingSchedule",
+        "dietStyle", "trainingDaysPerWeek", "ramadanMode", "onboardingComplete",
+        "isPro", "dailyCalorieGoal", "dailyProteinGoalG", "dailyFatGoalG",
+        "dailyNetCarbLimitG", "dailyWaterGoalMl", "xp", "streakDays", "waterMl",
+        "ketoneMmol", "glucoseMgDl", "penaltyPushups", "language", "dialect",
+        "fontScale", "boldText", "highContrast", "createdAt", "updatedAt"
+      ]
+    },
+    "MealDoc": {
+      "title": "Meal Log Entry",
+      "description": "Single keto or gym meal entry logged by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameKu": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "slot": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "snack", "suhoor", "iftar"] },
+        "calories": { "type": "number" },
+        "proteinG": { "type": "number" },
+        "fatG": { "type": "number" },
+        "netCarbsG": { "type": "number" },
+        "isKeto": { "type": "boolean" },
+        "timestamp": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "nameKu", "nameEn", "slot", "calories", "proteinG", "fatG",
+        "netCarbsG", "isKeto", "timestamp", "createdAt", "updatedAt"
+      ]
+    },
+    "CookieDoc": {
+      "title": "Goggins Cookie Entry",
+      "description": "Recorded mental victory inside the user's Cookie Jar.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "date", "createdAt", "updatedAt"]
+    },
+    "FearDoc": {
+      "title": "Fear Journal Entry",
+      "description": "Fear and direct counter-action tracked in the Goggins section.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fear": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "counterAction": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fear", "counterAction", "completed", "createdAt", "updatedAt"]
+    },
+    "DailyRewardDoc": {
+      "title": "Daily 5-Box Reward State",
+      "description": "Tracks the user's 24-hour 5-box reward cycle and wins towards 7 days free PRO.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "winsCount": { "type": "number" },
+        "totalAttempts": { "type": "number" },
+        "lastPlayedAt": { "type": "string", "maxLength": 40 },
+        "lastWonBoxIndex": { "type": "number" },
+        "usedWinningBoxIndices": { "type": "array", "items": { "type": "number" } },
+        "lastResult": { "type": "string", "enum": ["win", "miss"] },
+        "freeProUnlockedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "winsCount", "totalAttempts", "freeProUnlockedCount", "createdAt", "updatedAt"]
+    },
+    "SocialLinkDoc": {
+      "title": "Public Social Link",
+      "description": "Creator social link managed by verified admin and displayed in About KurdFit.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "platform": { "type": "string", "enum": ["instagram", "tiktok", "youtube", "telegram", "x", "github", "website", "other"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "handle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "url": { "type": "string", "minLength": 8, "maxLength": 300 },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "platform", "label", "handle", "url", "published", "createdAt", "updatedAt"]
+    },
+    "ProjectDoc": {
+      "title": "Public Project Entry",
+      "description": "Creator project card managed by verified admin and displayed in About KurdFit.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleKu": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "descKu": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "descEn": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "url": { "type": "string", "minLength": 8, "maxLength": 300 },
+        "tag": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "titleKu", "titleEn", "descKu", "descEn", "url", "tag", "published", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfileDoc" },
+      "description": "Private user profile, settings, and live keto/hydration metrics."
+    },
+    "/users/{userId}/meals/{mealId}": {
+      "schema": { "$ref": "MealDoc" },
+      "description": "Meals logged by the owning user."
+    },
+    "/users/{userId}/cookies/{cookieId}": {
+      "schema": { "$ref": "CookieDoc" },
+      "description": "Goggins Cookie Jar victories owned by the user."
+    },
+    "/users/{userId}/fears/{fearId}": {
+      "schema": { "$ref": "FearDoc" },
+      "description": "Goggins Fear Journal items owned by the user."
+    },
+    "/users/{userId}/rewards/{rewardId}": {
+      "schema": { "$ref": "DailyRewardDoc" },
+      "description": "24-hour 5-box daily reward cycle state owned by the user."
+    },
+    "/socialLinks/{linkId}": {
+      "schema": { "$ref": "SocialLinkDoc" },
+      "description": "Publicly readable creator social links managed by admin."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "ProjectDoc" },
+      "description": "Publicly readable creator projects managed by admin."
+    },
+    "/users/{userId}/gogginsPhotos/{photoId}": {
+      "schema": { "$ref": "CookieDoc" },
+      "description": "Strictly owner-only private progress photos."
+    },
+    "/promo_config/{configId}": {
+      "schema": { "$ref": "ProjectDoc" },
+      "description": "Live top promo countdown banner configuration."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "ProjectDoc" },
+      "description": "Broadcast notifications read by users with persistent client read IDs."
+    }
+  }
+}

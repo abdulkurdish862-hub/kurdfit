@@ -1,0 +1,607 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Primitives
+    // ------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isEmailVerified() &&
+        request.auth.token.email is string &&
+        request.auth.token.email == 'abdulkurdish862@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdminEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidNum(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (called on BOTH create & update)
+    // ------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'email', 'role', 'tier', 'age', 'heightCm', 'weightKg',
+          'targetWeightKg', 'gender', 'activityLevel', 'goal', 'fastingSchedule',
+          'dietStyle', 'trainingDaysPerWeek', 'ramadanMode', 'onboardingComplete',
+          'isPro', 'dailyCalorieGoal', 'dailyProteinGoalG', 'dailyFatGoalG',
+          'dailyNetCarbLimitG', 'dailyWaterGoalMl', 'xp', 'streakDays', 'waterMl',
+          'ketoneMmol', 'glucoseMgDl', 'penaltyPushups', 'language', 'dialect',
+          'fontScale', 'boldText', 'highContrast', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'name', 'email', 'role', 'tier', 'age', 'heightCm', 'weightKg',
+          'targetWeightKg', 'gender', 'activityLevel', 'goal', 'fastingSchedule',
+          'dietStyle', 'trainingDaysPerWeek', 'ramadanMode', 'onboardingComplete',
+          'isPro', 'dailyCalorieGoal', 'dailyProteinGoalG', 'dailyFatGoalG',
+          'dailyNetCarbLimitG', 'dailyWaterGoalMl', 'xp', 'streakDays', 'waterMl',
+          'ketoneMmol', 'glucoseMgDl', 'penaltyPushups', 'language', 'dialect',
+          'fontScale', 'boldText', 'highContrast', 'readNotificationIds', 'freeProUntilIso',
+          'bio', 'avatarDataUrl', 'liteTrialUsed', 'liteTrialUntilIso',
+          'gogginsTrialUsed', 'gogginsTrialUntilIso', 'gogginsPaidUntilIso',
+          'bannedUntilIso', 'banReason',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isStr(data.name, 1, 80) &&
+        isStr(data.email, 3, 160) &&
+        data.role in ['user', 'admin'] &&
+        data.tier in ['standard', 'pro', 'vip'] &&
+        isValidNum(data.age, 10, 120) &&
+        isValidNum(data.heightCm, 90, 260) &&
+        isValidNum(data.weightKg, 25, 350) &&
+        isValidNum(data.targetWeightKg, 25, 350) &&
+        data.gender in ['male', 'female'] &&
+        data.activityLevel in ['sedentary', 'light', 'moderate', 'active', 'athlete'] &&
+        data.goal in ['keto_cut', 'recomp', 'muscle_gain', 'fasting', 'maintain'] &&
+        data.fastingSchedule in ['none', '16_8', '18_6', '20_4', 'omad', 'ramadan'] &&
+        data.dietStyle in ['keto', 'low_carb', 'high_protein', 'carnivore', 'balanced'] &&
+        isValidNum(data.trainingDaysPerWeek, 0, 7) &&
+        data.ramadanMode is bool &&
+        data.onboardingComplete is bool &&
+        data.isPro is bool &&
+        isValidNum(data.dailyCalorieGoal, 800, 10000) &&
+        isValidNum(data.dailyProteinGoalG, 20, 600) &&
+        isValidNum(data.dailyFatGoalG, 10, 600) &&
+        isValidNum(data.dailyNetCarbLimitG, 0, 500) &&
+        isValidNum(data.dailyWaterGoalMl, 500, 12000) &&
+        isValidNum(data.xp, 0, 10000000) &&
+        isValidNum(data.streakDays, 0, 10000) &&
+        isValidNum(data.waterMl, 0, 25000) &&
+        isValidNum(data.ketoneMmol, 0, 20) &&
+        isValidNum(data.glucoseMgDl, 0, 600) &&
+        isValidNum(data.penaltyPushups, 0, 100000) &&
+        data.language in ['ku', 'ar', 'en'] &&
+        data.dialect in ['sorani', 'badini'] &&
+        data.fontScale in ['normal', 'large', 'xlarge', 'xxlarge'] &&
+        data.boldText is bool &&
+        data.highContrast is bool &&
+        (!('readNotificationIds' in data) || (data.readNotificationIds is list && data.readNotificationIds.size() <= 100)) &&
+        isOptStr(data, 'freeProUntilIso', 40) &&
+        isOptStr(data, 'bio', 280) &&
+        isOptStr(data, 'avatarDataUrl', 650000) &&
+        (!('liteTrialUsed' in data) || data.liteTrialUsed is bool) &&
+        isOptStr(data, 'liteTrialUntilIso', 40) &&
+        (!('gogginsTrialUsed' in data) || data.gogginsTrialUsed is bool) &&
+        isOptStr(data, 'gogginsTrialUntilIso', 40) &&
+        isOptStr(data, 'gogginsPaidUntilIso', 40) &&
+        isOptStr(data, 'bannedUntilIso', 40) &&
+        isOptStr(data, 'banReason', 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMeal(data) {
+      return data.keys().hasAll([
+          'ownerId', 'nameKu', 'nameEn', 'slot', 'calories', 'proteinG',
+          'fatG', 'netCarbsG', 'isKeto', 'timestamp', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'nameKu', 'nameEn', 'slot', 'calories', 'proteinG',
+          'fatG', 'netCarbsG', 'isKeto', 'timestamp', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isStr(data.nameKu, 1, 140) &&
+        isStr(data.nameEn, 1, 140) &&
+        data.slot in ['breakfast', 'lunch', 'dinner', 'snack', 'suhoor', 'iftar'] &&
+        isValidNum(data.calories, 0, 10000) &&
+        isValidNum(data.proteinG, 0, 500) &&
+        isValidNum(data.fatG, 0, 500) &&
+        isValidNum(data.netCarbsG, 0, 500) &&
+        data.isKeto is bool &&
+        isStr(data.timestamp, 1, 20) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCookie(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'date', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'date', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        isStr(data.title, 1, 180) &&
+        isStr(data.date, 4, 20) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFear(data) {
+      return data.keys().hasAll(['ownerId', 'fear', 'counterAction', 'completed', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'fear', 'counterAction', 'completed', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        isStr(data.fear, 1, 220) &&
+        isStr(data.counterAction, 1, 220) &&
+        data.completed is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDailyReward(data) {
+      return data.keys().hasAll(['ownerId', 'winsCount', 'totalAttempts', 'freeProUnlockedCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'winsCount', 'totalAttempts', 'lastPlayedAt',
+          'lastWonBoxIndex', 'usedWinningBoxIndices', 'lastResult', 'freeProUnlockedCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidNum(data.winsCount, 0, 7) &&
+        isValidNum(data.totalAttempts, 0, 100000) &&
+        isOptStr(data, 'lastPlayedAt', 40) &&
+        isOptNum(data, 'lastWonBoxIndex', 0, 4) &&
+        (!('usedWinningBoxIndices' in data) || (data.usedWinningBoxIndices is list && data.usedWinningBoxIndices.size() <= 10)) &&
+        (!('lastResult' in data) || data.lastResult == null || data.lastResult in ['win', 'miss']) &&
+        isValidNum(data.freeProUnlockedCount, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSocialLink(data) {
+      return data.keys().hasAll(['ownerId', 'platform', 'label', 'handle', 'url', 'published', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'platform', 'label', 'handle', 'url', 'published', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.platform in ['instagram', 'tiktok', 'youtube', 'telegram', 'x', 'github', 'website', 'other'] &&
+        isStr(data.label, 1, 80) &&
+        isStr(data.handle, 1, 80) &&
+        isStr(data.url, 8, 300) &&
+        data.url.matches('^https?://.*') &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['ownerId', 'titleKu', 'titleEn', 'descKu', 'descEn', 'url', 'tag', 'published', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'titleKu', 'titleEn', 'descKu', 'descEn', 'url', 'tag', 'published', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        isStr(data.titleKu, 1, 120) &&
+        isStr(data.titleEn, 1, 120) &&
+        isStr(data.descKu, 1, 280) &&
+        isStr(data.descEn, 1, 280) &&
+        isStr(data.url, 8, 300) &&
+        data.url.matches('^https?://.*') &&
+        isStr(data.tag, 1, 40) &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Admins Registry (no client writes)
+    // ------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isOwner(adminUid);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Users (PII-isolated private profile & preferences)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && existing().ownerId is string;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isEmailVerified() &&
+        isValidUserProfile(incoming()) &&
+        incoming().ownerId == userId &&
+        (incoming().role == 'user' || isBootstrappedAdminEmail()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        isEmailVerified() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Admin escape hatch
+          isAdmin() ||
+          // Owner profile & preferences update (cannot elevate role)
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'tier', 'age', 'heightCm', 'weightKg', 'targetWeightKg',
+              'gender', 'activityLevel', 'goal', 'fastingSchedule', 'dietStyle',
+              'trainingDaysPerWeek', 'ramadanMode', 'onboardingComplete', 'isPro',
+              'dailyCalorieGoal', 'dailyProteinGoalG', 'dailyFatGoalG',
+              'dailyNetCarbLimitG', 'dailyWaterGoalMl', 'xp', 'streakDays',
+              'waterMl', 'ketoneMmol', 'glucoseMgDl', 'penaltyPushups',
+              'language', 'dialect', 'fontScale', 'boldText', 'highContrast',
+              'readNotificationIds', 'freeProUntilIso', 'bio', 'avatarDataUrl',
+              'liteTrialUsed', 'liteTrialUntilIso', 'gogginsTrialUsed', 'gogginsTrialUntilIso',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Master Gate Subcollection: Meals
+      match /meals/{mealId} {
+        allow get: if isValidId(userId) && isValidId(mealId) && (isOwner(userId) || isAdmin());
+        allow list: if (isOwner(userId) || isAdmin()) && existing().ownerId == userId;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) && isValidId(mealId) &&
+          isOwner(userId) && isEmailVerified() &&
+          isValidMeal(incoming()) &&
+          incoming().ownerId == userId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) && isValidId(mealId) &&
+          isValidMeal(incoming()) && isEmailVerified() &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'nameKu', 'nameEn', 'slot', 'calories', 'proteinG',
+                'fatG', 'netCarbsG', 'isKeto', 'timestamp', 'updatedAt'
+              ]))
+          );
+
+        allow delete: if isValidId(userId) && isValidId(mealId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Master Gate Subcollection: Goggins Cookies
+      match /cookies/{cookieId} {
+        allow get: if isValidId(userId) && isValidId(cookieId) && (isOwner(userId) || isAdmin());
+        allow list: if (isOwner(userId) || isAdmin()) && existing().ownerId == userId;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) && isValidId(cookieId) &&
+          isOwner(userId) && isEmailVerified() &&
+          isValidCookie(incoming()) &&
+          incoming().ownerId == userId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) && isValidId(cookieId) &&
+          isValidCookie(incoming()) && isEmailVerified() &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'date', 'updatedAt']))
+          );
+
+        allow delete: if isValidId(userId) && isValidId(cookieId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Master Gate Subcollection: Goggins Fears
+      match /fears/{fearId} {
+        allow get: if isValidId(userId) && isValidId(fearId) && (isOwner(userId) || isAdmin());
+        allow list: if (isOwner(userId) || isAdmin()) && existing().ownerId == userId;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) && isValidId(fearId) &&
+          isOwner(userId) && isEmailVerified() &&
+          isValidFear(incoming()) &&
+          incoming().ownerId == userId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) && isValidId(fearId) &&
+          isValidFear(incoming()) && isEmailVerified() &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'fear', 'counterAction', 'completed', 'updatedAt'
+              ]))
+          );
+
+        allow delete: if isValidId(userId) && isValidId(fearId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Master Gate Subcollection: Daily Reward State
+      match /rewards/{rewardId} {
+        allow get: if isValidId(userId) && isValidId(rewardId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) && isValidId(rewardId) &&
+          isOwner(userId) && isEmailVerified() &&
+          isValidDailyReward(incoming()) &&
+          incoming().ownerId == userId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) && isValidId(rewardId) &&
+          isValidDailyReward(incoming()) && isEmailVerified() &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'winsCount', 'totalAttempts', 'lastPlayedAt',
+                'lastWonBoxIndex', 'usedWinningBoxIndices', 'lastResult', 'freeProUnlockedCount', 'updatedAt'
+              ]))
+          );
+
+        allow delete: if isValidId(userId) && isValidId(rewardId) && isAdmin();
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Public Creator Social Links (Admin writes only)
+    // ------------------------------------------------------------------
+    match /socialLinks/{linkId} {
+      allow get: if isValidId(linkId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(linkId) &&
+        isValidSocialLink(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(linkId) &&
+        isValidSocialLink(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'platform', 'label', 'handle', 'url', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(linkId);
+    }
+
+    // ------------------------------------------------------------------
+    // Public Creator Projects (Admin writes only)
+    // ------------------------------------------------------------------
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleKu', 'titleEn', 'descKu', 'descEn', 'url', 'tag', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(projectId);
+    }
+
+    // ------------------------------------------------------------------
+    // Strictly Owner-Only Goggins Private Progress Photos (Admin Denied)
+    // ------------------------------------------------------------------
+    match /users/{userId}/gogginsPhotos/{photoId} {
+      allow get: if isValidId(userId) && isValidId(photoId) && isOwner(userId);
+      allow list: if isOwner(userId) && existing().ownerId == userId;
+      allow create: if isSignedIn() && isValidId(userId) && isValidId(photoId) &&
+        isOwner(userId) && isEmailVerified() &&
+        incoming().ownerId == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(userId));
+      allow update: if isSignedIn() && isValidId(userId) && isValidId(photoId) &&
+        isOwner(userId) && isEmailVerified() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isValidId(photoId) && isOwner(userId);
+    }
+
+    // ------------------------------------------------------------------
+    // Owner-Only Goggins State & Workouts
+    // ------------------------------------------------------------------
+    match /users/{userId}/gogginsState/{stateId} {
+      allow get: if isValidId(userId) && isValidId(stateId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(userId) && isValidId(stateId) &&
+        isOwner(userId) && isEmailVerified() &&
+        incoming().ownerId == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(userId));
+      allow update: if isSignedIn() && isValidId(userId) && isValidId(stateId) &&
+        isOwner(userId) && isEmailVerified() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isValidId(stateId) && isOwner(userId);
+    }
+
+    match /users/{userId}/gogginsWorkouts/{workoutId} {
+      allow get: if isValidId(userId) && isValidId(workoutId) && isOwner(userId);
+      allow list: if isOwner(userId) && existing().ownerId == userId;
+      allow create: if isSignedIn() && isValidId(userId) && isValidId(workoutId) &&
+        isOwner(userId) && isEmailVerified() &&
+        incoming().ownerId == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(userId));
+      allow update: if isSignedIn() && isValidId(userId) && isValidId(workoutId) &&
+        isOwner(userId) && isEmailVerified() &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isValidId(workoutId) && isOwner(userId);
+    }
+
+    // ------------------------------------------------------------------
+    // Live Promo Countdown Banner Config (Public read, Admin write)
+    // ------------------------------------------------------------------
+    function isValidPromoConfig(data) {
+      return data.keys().hasAll([
+          'ownerId', 'active', 'discountType', 'discountValue', 'code',
+          'expiresAtIso', 'durationHours', 'maxUses', 'usedCount',
+          'maxUsesPerUser', 'labelKu', 'labelEn', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'active', 'discountType', 'discountValue', 'code',
+          'expiresAtIso', 'durationHours', 'maxUses', 'usedCount',
+          'maxUsesPerUser', 'labelKu', 'labelEn', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.active is bool &&
+        data.discountType in ['percent', 'fixed'] &&
+        isValidNum(data.discountValue, 0, 1000000) &&
+        isStr(data.code, 1, 40) &&
+        isStr(data.expiresAtIso, 10, 40) &&
+        isValidNum(data.durationHours, 1, 720) &&
+        isValidNum(data.maxUses, 1, 1000000) &&
+        isValidNum(data.usedCount, 0, 1000000) &&
+        isValidNum(data.maxUsesPerUser, 1, 100) &&
+        isStr(data.labelKu, 1, 120) &&
+        isStr(data.labelEn, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /promo_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(configId) &&
+        isValidPromoConfig(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) &&
+        isValidPromoConfig(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'active', 'discountType', 'discountValue', 'code', 'expiresAtIso',
+          'durationHours', 'maxUses', 'usedCount', 'maxUsesPerUser',
+          'labelKu', 'labelEn', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // ------------------------------------------------------------------
+    // Notifications Broadcast (Public read for targetUid=='all', Admin write)
+    // ------------------------------------------------------------------
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'body', 'kind', 'targetUid', 'createdAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'body', 'kind', 'targetUid', 'createdAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isStr(data.title, 1, 120) &&
+        isStr(data.body, 0, 500) &&
+        data.kind in ['public', 'vip', 'admin_alert', 'system'] &&
+        isStr(data.targetUid, 1, 128) &&
+        isStr(data.createdAtIso, 10, 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (existing().targetUid == 'all' || isOwner(existing().targetUid) || isAdmin());
+      allow list: if existing().targetUid == 'all' || isAdmin();
+      allow create: if isAdmin() && isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+  }
+}

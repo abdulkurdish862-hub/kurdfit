@@ -1,0 +1,6 @@
+{
+  "name": "Kurd Fit — کورد فیت",
+  "description": "Kurd Fit is a royal Kurdish (Sorani & Badini) and English gym, ketogenic nutrition, intermittent fasting, and AI-powered fitness platform featuring Liquid Glass design and an intimidating 4K pixel-art AI coach.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
