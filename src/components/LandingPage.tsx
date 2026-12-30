@@ -157,11 +157,9 @@ export function LandingPage({
   const badgeY = useTransform(heroScroll, [0, 1], [0, -30]);
 
   const [activePlateIdx, setActivePlateIdx] = useState(0);
-  const [manualOverrideUntil, setManualOverrideUntil] = useState(0);
 
   // Scroll smoothly swaps the hero food plate across all 3 Kurdish keto dishes
   useMotionValueEvent(heroScroll, "change", (latest) => {
-    if (Date.now() < manualOverrideUntil) return;
     const nextIdx = latest < 0.22 ? 0 : latest < 0.52 ? 1 : 2;
     setActivePlateIdx((prev) => (prev === nextIdx ? prev : nextIdx));
   });
@@ -169,12 +167,11 @@ export function LandingPage({
   // Gentle auto-cycle when idle at the top so visitors see all Kurdish keto plates immediately
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (Date.now() < manualOverrideUntil) return;
       if (heroScroll.get() > 0.16) return;
       setActivePlateIdx((prev) => (prev + 1) % HERO_PLATES.length);
     }, 3600);
     return () => window.clearInterval(id);
-  }, [heroScroll, manualOverrideUntil]);
+  }, [heroScroll]);
 
   const currentPlate = HERO_PLATES[activePlateIdx];
 
@@ -407,33 +404,6 @@ export function LandingPage({
                 />
               </AnimatePresence>
             </motion.div>
-
-            {/* Dish label & quick-select dots */}
-            <div className="mt-4 z-10 flex items-center gap-3 rounded-full bg-white/85 backdrop-blur-xl px-4 py-1.5 border border-black/[0.06] shadow-sm">
-              <span className="text-xs font-extrabold text-[#0B0D0C] whitespace-nowrap">
-                {isKu ? currentPlate.nameKu : isAr ? currentPlate.nameAr : currentPlate.nameEn}
-              </span>
-              <div className="flex items-center gap-1.5" role="tablist" aria-label="Kurdish keto dishes">
-                {HERO_PLATES.map((plate, idx) => (
-                  <button
-                    key={plate.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={idx === activePlateIdx}
-                    aria-label={isKu ? plate.nameKu : plate.nameEn}
-                    onClick={() => {
-                      setActivePlateIdx(idx);
-                      setManualOverrideUntil(Date.now() + 8000);
-                    }}
-                    className={`h-2 rounded-full transition-all cursor-pointer ${
-                      idx === activePlateIdx
-                        ? "w-6 bg-[#389E0D]"
-                        : "w-2 bg-black/20 hover:bg-black/40"
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
 
             {/* Floating circular lime green badge */}
             <motion.div

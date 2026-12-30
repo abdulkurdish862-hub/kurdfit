@@ -266,7 +266,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           // Admin escape hatch
           isAdmin() ||
-          // Owner profile & preferences update (cannot elevate role)
+          // Owner profile & preferences update (cannot elevate role or modify moderation/paid fields)
           (isOwner(userId) &&
             incoming().role == existing().role &&
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -280,7 +280,40 @@ service cloud.firestore {
               'readNotificationIds', 'freeProUntilIso', 'bio', 'avatarDataUrl',
               'liteTrialUsed', 'liteTrialUntilIso', 'gogginsTrialUsed', 'gogginsTrialUntilIso',
               'updatedAt'
-            ]))
+            ])) ||
+          // Owner legacy-schema cleanup (strictly removes deprecated unknown keys; cannot remove/alter protected fields)
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).addedKeys().hasOnly([
+              'name', 'tier', 'age', 'heightCm', 'weightKg', 'targetWeightKg',
+              'gender', 'activityLevel', 'goal', 'fastingSchedule', 'dietStyle',
+              'trainingDaysPerWeek', 'ramadanMode', 'onboardingComplete', 'isPro',
+              'dailyCalorieGoal', 'dailyProteinGoalG', 'dailyFatGoalG',
+              'dailyNetCarbLimitG', 'dailyWaterGoalMl', 'xp', 'streakDays',
+              'waterMl', 'ketoneMmol', 'glucoseMgDl', 'penaltyPushups',
+              'language', 'dialect', 'fontScale', 'boldText', 'highContrast',
+              'readNotificationIds', 'freeProUntilIso', 'bio', 'avatarDataUrl',
+              'liteTrialUsed', 'liteTrialUntilIso', 'gogginsTrialUsed', 'gogginsTrialUntilIso',
+              'updatedAt'
+            ]) &&
+            incoming().diff(existing()).changedKeys().hasOnly([
+              'name', 'tier', 'age', 'heightCm', 'weightKg', 'targetWeightKg',
+              'gender', 'activityLevel', 'goal', 'fastingSchedule', 'dietStyle',
+              'trainingDaysPerWeek', 'ramadanMode', 'onboardingComplete', 'isPro',
+              'dailyCalorieGoal', 'dailyProteinGoalG', 'dailyFatGoalG',
+              'dailyNetCarbLimitG', 'dailyWaterGoalMl', 'xp', 'streakDays',
+              'waterMl', 'ketoneMmol', 'glucoseMgDl', 'penaltyPushups',
+              'language', 'dialect', 'fontScale', 'boldText', 'highContrast',
+              'readNotificationIds', 'freeProUntilIso', 'bio', 'avatarDataUrl',
+              'liteTrialUsed', 'liteTrialUntilIso', 'gogginsTrialUsed', 'gogginsTrialUntilIso',
+              'updatedAt'
+            ]) &&
+            !incoming().diff(existing()).removedKeys().hasAny([
+              'ownerId', 'email', 'role', 'createdAt', 'updatedAt',
+              'gogginsPaidUntilIso', 'bannedUntilIso', 'banReason'
+            ]) &&
+            incoming().diff(existing()).removedKeys().size() > 0 &&
+            incoming().diff(existing()).removedKeys().size() <= 20)
         );
 
       allow delete: if isValidId(userId) && isAdmin();

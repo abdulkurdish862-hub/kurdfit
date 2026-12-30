@@ -39,7 +39,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
 
       - name: Set up Java 17 (Temurin)
         uses: actions/setup-java@v4
@@ -52,8 +51,33 @@ jobs:
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006"
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Detect Node app & install dependencies
+        run: |
+          if [ -f "package.json" ]; then
+            APP_DIR="."
+          elif [ -f "src/package.json" ]; then
+            APP_DIR="src"
+          else
+            echo "ERROR: package.json not found in repository root or src/."
+            exit 1
+          fi
+          echo "Detected Node app directory: $APP_DIR"
+          cd "$APP_DIR"
+          if [ -f "package-lock.json" ]; then
+            echo "Found package-lock.json -> running npm ci"
+            npm ci
+          elif [ -f "pnpm-lock.yaml" ]; then
+            echo "Found pnpm-lock.yaml -> running pnpm install --frozen-lockfile"
+            corepack enable
+            pnpm install --frozen-lockfile
+          elif [ -f "yarn.lock" ]; then
+            echo "Found yarn.lock -> running yarn install --frozen-lockfile"
+            corepack enable
+            yarn install --frozen-lockfile
+          else
+            echo "No npm/pnpm/yarn lockfile found (e.g. bun.lock or fresh repo) -> running npm install"
+            npm install --no-audit --no-fund
+          fi
 
       - name: Run unit tests
         run: npx tsx --test src/utils/*.test.ts

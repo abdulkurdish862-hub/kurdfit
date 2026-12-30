@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -11,6 +12,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type FieldValue,
   type Timestamp,
 } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType } from "../firebase";
@@ -354,6 +356,68 @@ export async function ensureUserWorkspace(
   return { profile, meals, cookies, fears, rewardState, ...meta };
 }
 
+const ALLOWED_PROFILE_KEYS = new Set([
+  "ownerId",
+  "name",
+  "email",
+  "role",
+  "tier",
+  "age",
+  "heightCm",
+  "weightKg",
+  "targetWeightKg",
+  "gender",
+  "activityLevel",
+  "goal",
+  "fastingSchedule",
+  "dietStyle",
+  "trainingDaysPerWeek",
+  "ramadanMode",
+  "onboardingComplete",
+  "isPro",
+  "dailyCalorieGoal",
+  "dailyProteinGoalG",
+  "dailyFatGoalG",
+  "dailyNetCarbLimitG",
+  "dailyWaterGoalMl",
+  "xp",
+  "streakDays",
+  "waterMl",
+  "ketoneMmol",
+  "glucoseMgDl",
+  "penaltyPushups",
+  "language",
+  "dialect",
+  "fontScale",
+  "boldText",
+  "highContrast",
+  "readNotificationIds",
+  "freeProUntilIso",
+  "bio",
+  "avatarDataUrl",
+  "liteTrialUsed",
+  "liteTrialUntilIso",
+  "gogginsTrialUsed",
+  "gogginsTrialUntilIso",
+  "gogginsPaidUntilIso",
+  "bannedUntilIso",
+  "banReason",
+  "createdAt",
+  "updatedAt",
+]);
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 export async function updateProfileDoc(
   uid: string,
   profile: UserProfile,
@@ -362,15 +426,14 @@ export async function updateProfileDoc(
 ): Promise<void> {
   const path = `users/${uid}`;
   const ref = doc(db, "users", uid);
-  let exists = false;
+  let snap;
   try {
-    const snap = await getDoc(ref);
-    exists = snap.exists();
+    snap = await getDoc(ref);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
 
-  if (!exists) {
+  if (!snap.exists()) {
     try {
       await setDoc(ref, buildProfilePayload(uid, profile, meta, { emailVerified, isCreate: true }));
       return;
@@ -379,13 +442,47 @@ export async function updateProfileDoc(
     }
   }
 
+  const existing = snap.data();
+  const desired = sanitizeProfileFields(profile, meta);
+  const patch: Record<string, unknown | FieldValue> = {};
+  let changedCount = 0;
+
+  for (const [key, nextVal] of Object.entries(desired)) {
+    const hasExisting = Object.prototype.hasOwnProperty.call(existing, key);
+    const prevVal = hasExisting ? existing[key] : undefined;
+    // Skip adding null for optional fields that are absent on the existing document
+    if (!hasExisting && nextVal === null) continue;
+    if (!valuesEqual(prevVal, nextVal)) {
+      patch[key] = nextVal;
+      changedCount += 1;
+    }
+  }
+
+  // Self-heal deprecated legacy keys so strict hasOnly schema checks pass
+  const legacyKeys = Object.keys(existing).filter((k) => !ALLOWED_PROFILE_KEYS.has(k));
+  if (legacyKeys.length > 0) {
+    console.warn("Removing deprecated profile fields during sync:", legacyKeys.slice(0, 20));
+    for (const legacyKey of legacyKeys.slice(0, 20)) {
+      patch[legacyKey] = deleteField();
+      changedCount += 1;
+    }
+  }
+
+  // Skip no-op writes to minimize Firestore quota usage and permission noise
+  if (changedCount === 0) return;
+
+  patch.updatedAt = serverTimestamp();
+
   try {
-    const patch = {
-      ...sanitizeProfileFields(profile, meta),
-      updatedAt: serverTimestamp(),
-    };
     await updateDoc(ref, patch);
   } catch (error) {
+    console.warn("Profile update diagnostic (keys only):", {
+      patchKeys: Object.keys(patch),
+      hasOwnerId: typeof existing.ownerId === "string",
+      hasRole: typeof existing.role === "string",
+      hasEmail: typeof existing.email === "string",
+      hasCreatedAt: Boolean(existing.createdAt),
+    });
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
