@@ -76,7 +76,7 @@ interface LandingPageProps {
   branding?: BrandingConfig;
   isAuthenticated?: boolean;
   onToggleLanguage: () => void;
-  onEnterApp: (initialTab?: "dashboard" | "ai" | "foods" | "goggins" | "vip") => void;
+  onEnterApp: (initialTab?: "dashboard" | "ai" | "foods" | "workout" | "goggins" | "vip") => void;
   onQuickAddFood: (food: FoodItem) => void;
   onOpenAccessibility: () => void;
   onOpenOnboarding: () => void;
@@ -218,6 +218,12 @@ export function LandingPage({
               className="hover:text-[#0B0D0C] transition-colors whitespace-nowrap shrink-0"
             >
               {isKu ? "تایتنی AI" : "AI Titan"}
+            </a>
+            <a
+              href="#goggins"
+              className="rounded-full bg-[#000000] px-3 py-1 text-xs font-black tracking-wide text-white border border-red-500/40 hover:bg-red-600 hover:border-red-500 transition-colors whitespace-nowrap shrink-0"
+            >
+              GOGGINS
             </a>
             <a
               href="#pricing"

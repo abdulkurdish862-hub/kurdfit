@@ -1,6 +1,6 @@
 import type {
   DiscountCodeRecord,
-  GogginsPackageConfig,
+  MembershipPackageConfig,
   PromoBannerConfig,
   ReferralCodeRecord,
 } from "../types/kurdFit";
@@ -36,7 +36,7 @@ export function normalizeCouponCode(raw: string): string {
   return raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
 }
 
-export function computePackageSubtotal(pkg: GogginsPackageConfig): {
+export function computePackageSubtotal(pkg: MembershipPackageConfig): {
   original: number;
   packageSavings: number;
   subtotal: number;
@@ -97,7 +97,7 @@ export function writeStoredReferralCodes(codes: ReferralCodeRecord[]): void {
 
 export function evaluateDiscountCode(params: {
   rawCode: string;
-  pkg: GogginsPackageConfig;
+  pkg: MembershipPackageConfig;
   discountCodes?: DiscountCodeRecord[];
   promoBanner?: PromoBannerConfig | null;
   referralCodes?: ReferralCodeRecord[];

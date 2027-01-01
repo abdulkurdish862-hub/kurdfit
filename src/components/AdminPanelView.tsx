@@ -29,7 +29,9 @@ import {
   writeStoredReferralCodes,
 } from "../utils/paymentDiscount";
 import { apiFetch } from "../utils/apiClient";
+import { subscribeAdminUsersLive } from "../services/firestoreSync";
 import type {
+  AdminLiveUserRecord,
   AdminPushRecord,
   AdminTabId,
   AdminUserRecord,
@@ -38,7 +40,7 @@ import type {
   BanReportRecord,
   BrandingConfig,
   DiscountCodeRecord,
-  GogginsPackageConfig,
+  MembershipPackageConfig,
   HelpTicket,
   NavTab,
   PaymentMethodConfig,
@@ -53,17 +55,18 @@ import type {
 interface AdminPanelViewProps {
   language: AppLanguage;
   userEmail?: string;
+  liveAdminReady?: boolean;
   branding?: BrandingConfig;
   socialLinks: SocialLinkItem[];
   projects: ProjectLinkItem[];
   promoBanner: PromoBannerConfig;
   notifications: AppNotificationItem[];
-  packages?: GogginsPackageConfig[];
+  packages?: MembershipPackageConfig[];
   paymentMethods?: PaymentMethodConfig[];
   paymentRequests?: PaymentRequestRecord[];
   helpTickets?: HelpTicket[];
   onSaveBranding?: (next: BrandingConfig) => void;
-  onSavePackages?: (next: GogginsPackageConfig[]) => void;
+  onSavePackages?: (next: MembershipPackageConfig[]) => void;
   onSavePaymentMethods?: (next: PaymentMethodConfig[]) => void;
   onDecisionPaymentRequest?: (
     reqId: string,
@@ -75,9 +78,10 @@ interface AdminPanelViewProps {
   onSavePromoBanner: (next: PromoBannerConfig) => void;
   onBroadcastNotification: (n: AppNotificationItem) => void;
   onNavigateTab?: (tab: NavTab) => void;
+  onLockAdminPin?: () => void;
 }
 
-const DEFAULT_PACKAGES: GogginsPackageConfig[] = [
+const DEFAULT_PACKAGES: MembershipPackageConfig[] = [
   {
     id: "pkg_lite",
     titleKu: "پاکێجی لایت (Lite)",
@@ -115,16 +119,16 @@ const DEFAULT_PACKAGES: GogginsPackageConfig[] = [
     enabledMethods: ["fib", "fastpay", "zaincash", "asiahawala"],
   },
   {
-    id: "pkg_goggins",
-    titleKu: "گۆگینزی مانگانە (Iron)",
-    subtitleKu: "١٠٠+١٠٧ تایبەتمەندیی تەواو + لێدەری میوزیک/قورئان",
-    tier: "goggins",
+    id: "pkg_vip",
+    titleKu: "کیتۆ VIP مانگانە",
+    subtitleKu: "تەواوی تایبەتمەندییەکانی کورد فیت و دکتۆر AI",
+    tier: "vip",
     durationDays: 30,
-    priceIqd: 18000,
+    priceIqd: 22000,
     featuresKu: [
-      "١٠٠ + ١٠٧ تایبەتمەندیی سەربازی",
-      "میوزیک و قورئان لە پاشبنەما و قوفڵی شاشە",
-      "ڕاهێنەری Drill Sergeant و چالنجی 4x4x48",
+      "سکانەری تێکەڵاوی خواردن بێ سنوور",
+      "مێژووی هەموو گفتوگۆکانی دکتۆر AI",
+      "ڕووکاری VIP و پشتگیریی ئەولەویەت",
     ],
     discountActive: true,
     discountType: "percent",
@@ -163,6 +167,7 @@ function sanitizeHttpsUrl(raw: string): string {
 export function AdminPanelView({
   language,
   userEmail,
+  liveAdminReady = false,
   branding = DEFAULT_BRANDING,
   socialLinks,
   projects,
@@ -181,10 +186,33 @@ export function AdminPanelView({
   onSavePromoBanner,
   onBroadcastNotification,
   onNavigateTab,
+  onLockAdminPin,
 }: AdminPanelViewProps) {
   const isKu = language === "ku";
   const [tab, setTab] = useState<AdminTabId>("overview");
   const [statusMsg, setStatusMsg] = useState("");
+  const [liveUsers, setLiveUsers] = useState<AdminLiveUserRecord[]>([]);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [onlineOnlyFilter, setOnlineOnlyFilter] = useState(false);
+
+  useEffect(() => {
+    if (!liveAdminReady) return;
+    setLiveError(null);
+    const unsub = subscribeAdminUsersLive(
+      (list) => {
+        setLiveUsers(list);
+      },
+      (err) => {
+        setLiveError(err.message || "Could not sync live users");
+      }
+    );
+    return () => unsub();
+  }, [liveAdminReady]);
+
+  const onlineLiveCount = useMemo(
+    () => liveUsers.filter((u) => u.isOnline).length,
+    [liveUsers]
+  );
 
   const [users, setUsers] = useState<AdminUserRecord[]>([
     {
@@ -195,7 +223,6 @@ export function AdminPanelView({
       onboarded: true,
       onboardingAnswers: { goal: "keto_cut", age: 26, weightKg: 80, targetWeightKg: 74 },
       isVip: true,
-      gogginsAccess: true,
       banned: false,
       banReason: "",
       referralCode: "KF-ADMIN",
@@ -215,7 +242,7 @@ export function AdminPanelView({
     readStoredReferralCodes()
   );
   const [localRequests, setLocalRequests] = useState<PaymentRequestRecord[]>([]);
-  const [localPackages, setLocalPackages] = useState<GogginsPackageConfig[]>(DEFAULT_PACKAGES);
+  const [localPackages, setLocalPackages] = useState<MembershipPackageConfig[]>(DEFAULT_PACKAGES);
   const [localMethods, setLocalMethods] = useState<PaymentMethodConfig[]>(DEFAULT_METHODS);
   const [discountCodes, setDiscountCodes] = useState<DiscountCodeRecord[]>(() =>
     readStoredDiscountCodes()
@@ -232,7 +259,7 @@ export function AdminPanelView({
   const methods = propMethods && propMethods.length > 0 ? propMethods : localMethods;
   const paymentRequests = propPaymentRequests ?? localRequests;
 
-  const updatePackages = (next: GogginsPackageConfig[]) => {
+  const updatePackages = (next: MembershipPackageConfig[]) => {
     setLocalPackages(next);
     onSavePackages?.(next);
   };
@@ -244,7 +271,7 @@ export function AdminPanelView({
   // New Package Builder Form
   const [newPkgTitle, setNewPkgTitle] = useState("");
   const [newPkgSub, setNewPkgSub] = useState("");
-  const [newPkgTier, setNewPkgTier] = useState<NonNullable<GogginsPackageConfig["tier"]>>("pro");
+  const [newPkgTier, setNewPkgTier] = useState<NonNullable<MembershipPackageConfig["tier"]>>("pro");
   const [newPkgDays, setNewPkgDays] = useState(30);
   const [newPkgPrice, setNewPkgPrice] = useState(15000);
   const [newPkgFeatures, setNewPkgFeatures] = useState("");
@@ -335,7 +362,7 @@ export function AdminPanelView({
     return {
       totalUsers: users.length,
       onboarded: users.filter((u) => u.onboarded).length,
-      vipGoggins: users.filter((u) => u.isVip || u.gogginsAccess).length,
+      vipCount: users.filter((u) => u.isVip).length,
       pendingPayments: paymentRequests.filter((p) => p.status === "pending").length,
       pendingTickets: pendingHelpCount,
       bannedCount: users.filter((u) => u.banned).length,
@@ -345,7 +372,7 @@ export function AdminPanelView({
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return users.filter((u) => {
-      if (userFilter === "vip" && !(u.isVip || u.gogginsAccess)) return false;
+      if (userFilter === "vip" && !u.isVip) return false;
       if (userFilter === "onboarded" && !u.onboarded) return false;
       if (userFilter === "locked_ref" && !u.referralLocked) return false;
       if (userFilter === "banned" && !u.banned) return false;
@@ -386,29 +413,18 @@ export function AdminPanelView({
     flash(isKu ? `فایلی kurdfit-export-${dateStr}.json داگیرا.` : `Exported kurdfit-export-${dateStr}.json`);
   };
 
-  const grantEntitlement = (uid: string, kind: "vip" | "goggins", days: number) => {
+  const grantEntitlement = (uid: string, days: number) => {
     const safeDays = Math.max(1, Math.min(3650, Math.round(days)));
     const expIso = new Date(Date.now() + safeDays * 86400_000).toISOString();
     setUsers((prev) =>
-      prev.map((u) =>
-        u.uid !== uid
-          ? u
-          : kind === "vip"
-            ? { ...u, isVip: true, vipUntil: expIso }
-            : { ...u, gogginsAccess: true, gogginsUntil: expIso }
-      )
+      prev.map((u) => (u.uid !== uid ? u : { ...u, isVip: true, vipUntil: expIso }))
     );
-    flash(isKu ? `+${safeDays} ڕۆژ ${kind.toUpperCase()} چالاک کرا.` : `Granted +${safeDays}d ${kind.toUpperCase()}`);
+    flash(isKu ? `+${safeDays} ڕۆژ VIP چالاک کرا.` : `Granted +${safeDays}d VIP`);
   };
 
-  const revokeEntitlement = (uid: string, mode: "vip" | "goggins" | "all") => {
+  const revokeEntitlement = (uid: string) => {
     setUsers((prev) =>
-      prev.map((u) => {
-        if (u.uid !== uid) return u;
-        if (mode === "vip") return { ...u, isVip: false, vipUntil: null };
-        if (mode === "goggins") return { ...u, gogginsAccess: false, gogginsUntil: null };
-        return { ...u, isVip: false, gogginsAccess: false, vipUntil: null, gogginsUntil: null };
-      })
+      prev.map((u) => (u.uid !== uid ? u : { ...u, isVip: false, vipUntil: null }))
     );
     flash(isKu ? "مۆڵەت وەرگیرایەوە." : "Entitlement revoked.");
   };
@@ -455,7 +471,7 @@ export function AdminPanelView({
       );
     }
     if (decision === "approved") {
-      grantEntitlement(reqItem.uid, reqItem.packageId.includes("goggins") ? "goggins" : "vip", reqItem.durationDays || 30);
+      grantEntitlement(reqItem.uid, reqItem.durationDays || 30);
     } else {
       flash(
         banChoice
@@ -475,7 +491,7 @@ export function AdminPanelView({
       .split("\n")
       .map((s) => s.trim())
       .filter(Boolean);
-    const created: GogginsPackageConfig = {
+    const created: MembershipPackageConfig = {
       id: `pkg_${Date.now()}`,
       titleKu: newPkgTitle.trim(),
       subtitleKu: newPkgSub.trim() || `${newPkgDays} ڕۆژ دەسەڵاتی تەواو`,
@@ -652,6 +668,16 @@ export function AdminPanelView({
             <Download className="h-3.5 w-3.5 text-[#6CE52B]" />
             <span>{isKu ? "هەناردەکردنی JSON" : "Export JSON"}</span>
           </button>
+          {onLockAdminPin && (
+            <button
+              type="button"
+              onClick={onLockAdminPin}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-[#F5C451]/40 px-3.5 py-2 text-xs font-bold text-[#F5C451] hover:bg-white/20 cursor-pointer"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>{isKu ? "قوفڵکردن" : "Lock"}</span>
+            </button>
+          )}
           <span className="rounded-full bg-[#F5C451] px-3.5 py-1 text-xs font-black text-[#1A0E04]">
             ADMIN
           </span>
@@ -664,8 +690,8 @@ export function AdminPanelView({
         </div>
       )}
 
-      {/* 7-Tab Bar */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      {/* 7-Tab Bar (zero clipping on mobile) */}
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 pb-1">
         {ADMIN_TABS.map(({ id, ku, en, Icon }) => {
           const active = tab === id;
           return (
@@ -673,14 +699,14 @@ export function AdminPanelView({
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`shrink-0 inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold transition cursor-pointer ${
+              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-full px-3 sm:px-4 py-2.5 text-[11px] sm:text-xs font-bold transition cursor-pointer min-w-0 ${
                 active
                   ? "bg-[#0B0D0C] text-[#6CE52B] shadow-md"
                   : "bg-white text-[#0B0D0C]/75 border border-black/10 hover:text-[#0B0D0C]"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{isKu ? ku : en}</span>
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{isKu ? ku : en}</span>
             </button>
           );
         })}
@@ -691,18 +717,68 @@ export function AdminPanelView({
         <div className="space-y-6">
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
             {[
-              { labelKu: "کۆی ئەندامان", labelEn: "Total Users", val: kpis.totalUsers },
-              { labelKu: "١٠ پرسیار تەواو", labelEn: "Onboarded", val: kpis.onboarded },
-              { labelKu: "VIP / گۆگینز", labelEn: "VIP / Goggins", val: kpis.vipGoggins },
-              { labelKu: "وەسڵی چاوەڕوان", labelEn: "Pending Receipts", val: kpis.pendingPayments },
-              { labelKu: "تیکێتی یارمەتی", labelEn: "Help Tickets", val: kpis.pendingTickets },
-              { labelKu: "باندکراو", labelEn: "Banned", val: kpis.bannedCount },
+              { labelKu: "ئۆنڵاین ئێستا", labelEn: "Online Now", val: onlineLiveCount, live: true },
+              { labelKu: "بەکارهێنەرانی کلۆد", labelEn: "Cloud Users", val: Math.max(liveUsers.length, kpis.totalUsers), live: false },
+              { labelKu: "١٠ پرسیار تەواو", labelEn: "Onboarded", val: liveUsers.length > 0 ? liveUsers.filter((u) => u.onboardingComplete).length : kpis.onboarded, live: false },
+              { labelKu: "VIP چالاک", labelEn: "Active VIP", val: liveUsers.length > 0 ? liveUsers.filter((u) => u.isPro).length : kpis.vipCount, live: false },
+              { labelKu: "وەسڵی چاوەڕوان", labelEn: "Pending Receipts", val: kpis.pendingPayments, live: false },
+              { labelKu: "تیکێتی یارمەتی", labelEn: "Help Tickets", val: kpis.pendingTickets, live: false },
             ].map((k) => (
               <div key={k.labelEn} className="rounded-3xl bg-white p-4 border border-black/[0.08] text-[#0B0D0C]">
-                <p className="text-[11px] font-bold text-[#0B0D0C]/60">{isKu ? k.labelKu : k.labelEn}</p>
-                <p className="mt-1 font-display-kf text-2xl font-black text-[#389E0D]">{k.val}</p>
+                <p className="text-[11px] font-bold text-[#0B0D0C]/60 flex items-center gap-1.5">
+                  {k.live && <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />}
+                  <span>{isKu ? k.labelKu : k.labelEn}</span>
+                </p>
+                <p className={`mt-1 font-display-kf text-2xl font-black ${k.live ? "text-emerald-600" : "text-[#389E0D]"}`}>{k.val}</p>
               </div>
             ))}
+          </div>
+
+          {/* Live Multi-Device Online Summary */}
+          <div className="rounded-[2rem] bg-white p-5 sm:p-6 border border-black/[0.08] text-[#0B0D0C] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4.5 w-4.5 text-emerald-600" />
+                <h3 className="font-display-kf text-base sm:text-lg font-extrabold">
+                  {isKu ? "ئەندامانی ئۆنڵاین لە هەموو مۆبایل و تۆڕەکان" : "Live Multi-Device Online Monitor"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab("users_onboarding")}
+                className="rounded-full bg-[#0B0D0C] text-[#6CE52B] px-3.5 py-1.5 text-[11px] font-bold cursor-pointer"
+              >
+                {isKu ? "بینینی هەمووان" : "Open Full Monitor"}
+              </button>
+            </div>
+            {liveError ? (
+              <p className="text-xs font-semibold text-rose-600">{liveError}</p>
+            ) : !liveAdminReady ? (
+              <p className="text-xs text-[#0B0D0C]/60">
+                {isKu ? "پەیوەندیی ڕاستەوخۆی Firestore چاوەڕوانە..." : "Waiting for live Firestore admin session..."}
+              </p>
+            ) : liveUsers.length === 0 ? (
+              <p className="text-xs text-[#0B0D0C]/60">
+                {isKu ? "هێشتا هیچ بەکارهێنەرێک لە کلۆد پەیوەست نەبووە." : "No synced users found yet."}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {liveUsers.slice(0, 6).map((u) => (
+                  <div key={u.uid} className="rounded-2xl bg-[#F4F6F4] p-3 border border-black/[0.06] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold truncate flex items-center gap-1.5">
+                        <span className={`h-2 w-2 rounded-full shrink-0 ${u.isOnline ? "bg-emerald-500 animate-pulse" : "bg-gray-400"}`} />
+                        <span className="truncate">{u.name}</span>
+                      </p>
+                      <p className="text-[10px] text-[#0B0D0C]/60 truncate" dir="ltr">{u.deviceLabel} · {u.email}</p>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] font-bold text-[#389E0D] tabular-nums" dir="ltr">
+                      {u.todayCalories} kcal
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Pending Payment Receipts with Screenshot Preview & Ban Duration */}
@@ -773,9 +849,117 @@ export function AdminPanelView({
         </div>
       )}
 
-      {/* TAB 2: USERS & ONBOARDING */}
+      {/* TAB 2: USERS, LIVE PRESENCE & ONBOARDING */}
       {tab === "users_onboarding" && (
-        <div className="rounded-[2rem] bg-white p-6 border border-black/[0.08] text-[#0B0D0C] space-y-4">
+        <div className="space-y-4">
+          {/* Live Cloud Multi-Device Table */}
+          <div className="rounded-[2rem] bg-white p-4 sm:p-6 border border-black/[0.08] text-[#0B0D0C] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display-kf text-base sm:text-lg font-extrabold flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>{isKu ? "هەموو سێرڤەر و مۆبایلە پەیوەستکراوەکان (ڕاستەوخۆ)" : "Live Connected Devices & Cloud Users"}</span>
+                </h3>
+                <p className="text-[11px] text-[#0B0D0C]/60">
+                  {isKu
+                    ? `ئێستا ${onlineLiveCount} ئەندام ئۆنڵاینە لە کۆی ${liveUsers.length} ئەندامی تۆمارکراو (لە هەر مۆبایل و تۆڕێکی ئینتەرنێتەوە).`
+                    : `${onlineLiveCount} online now out of ${liveUsers.length} synced cloud users across all phones and networks.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOnlineOnlyFilter((v) => !v)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold cursor-pointer ${
+                  onlineOnlyFilter ? "bg-emerald-600 text-white" : "bg-[#F4F6F4] text-[#0B0D0C]/75"
+                }`}
+              >
+                {onlineOnlyFilter ? (isKu ? "تەنها ئۆنڵاین ✓" : "Online Only ✓") : isKu ? "پیشاندانی هەمووان" : "Show Online Only"}
+              </button>
+            </div>
+
+            {liveError ? (
+              <p className="text-xs font-bold text-rose-600">{liveError}</p>
+            ) : !liveAdminReady ? (
+              <p className="text-xs text-[#0B0D0C]/60">
+                {isKu ? "دەبێت بە ئیمێڵی ئادمینەوە بچیتە ژوورەوە و کلۆد چالاک بێت." : "Sign in as verified admin with cloud connected."}
+              </p>
+            ) : (
+              <div className="overflow-x-auto -mx-2 px-2">
+                <table className="w-full min-w-[700px] text-xs tabular-nums border-collapse">
+                  <thead>
+                    <tr className="border-b border-black/10 text-[#0B0D0C]/60">
+                      <th className="py-2.5 pe-3 text-start font-bold">{isKu ? "دۆخ" : "Status"}</th>
+                      <th className="py-2.5 px-3 text-start font-bold">{isKu ? "ئەندام" : "User"}</th>
+                      <th className="py-2.5 px-3 text-start font-bold">{isKu ? "ئامێر" : "Device"}</th>
+                      <th className="py-2.5 px-3 text-start font-bold">{isKu ? "دوا بینین" : "Last Seen"}</th>
+                      <th className="py-2.5 px-3 text-start font-bold">{isKu ? "کالۆری / کاڕب" : "Calories / Carbs"}</th>
+                      <th className="py-2.5 px-3 text-start font-bold">{isKu ? "ئاو" : "Water"}</th>
+                      <th className="py-2.5 ps-3 text-start font-bold">{isKu ? "زنجیرە / XP" : "Streak / XP"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.06]">
+                    {liveUsers
+                      .filter((u) => !onlineOnlyFilter || u.isOnline)
+                      .filter((u) => {
+                        const q = userSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          u.name.toLowerCase().includes(q) ||
+                          u.email.toLowerCase().includes(q) ||
+                          u.uid.toLowerCase().includes(q) ||
+                          u.deviceLabel.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((u) => (
+                        <tr key={u.uid} className="hover:bg-[#F7F9F7]">
+                          <td className="py-3 pe-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                                u.isOnline
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-gray-100 text-gray-600"
+                              }`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${u.isOnline ? "bg-emerald-500 animate-pulse" : "bg-gray-400"}`} />
+                              {u.isOnline ? (isKu ? "ئۆنڵاین" : "Online") : isKu ? "ئۆفڵاین" : "Offline"}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3">
+                            <p className="font-extrabold">
+                              {u.name}{" "}
+                              {u.role === "admin" && (
+                                <span className="rounded bg-[#0B0D0C] text-[#6CE52B] px-1.5 py-0.5 text-[9px] font-black">ADMIN</span>
+                              )}
+                              {u.isPro && (
+                                <span className="ms-1 rounded bg-[#F5C451] text-[#1A0E04] px-1.5 py-0.5 text-[9px] font-black">PRO</span>
+                              )}
+                            </p>
+                            <p className="text-[10px] text-[#0B0D0C]/55" dir="ltr">{u.email}</p>
+                          </td>
+                          <td className="py-3 px-3 font-semibold whitespace-nowrap" dir="ltr">
+                            {u.deviceLabel}
+                          </td>
+                          <td className="py-3 px-3 text-[11px] text-[#0B0D0C]/65 whitespace-nowrap" dir="ltr">
+                            {u.lastSeenIso ? new Date(u.lastSeenIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}
+                          </td>
+                          <td className="py-3 px-3 font-bold whitespace-nowrap" dir="ltr">
+                            {u.todayCalories}/{u.dailyCalorieGoal} kcal · {u.todayNetCarbsG}g C
+                          </td>
+                          <td className="py-3 px-3 font-bold text-sky-600 whitespace-nowrap" dir="ltr">
+                            {u.waterMl} ml
+                          </td>
+                          <td className="py-3 ps-3 font-bold whitespace-nowrap" dir="ltr">
+                            {u.streakDays}d · {u.xp} XP
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-[2rem] bg-white p-4 sm:p-6 border border-black/[0.08] text-[#0B0D0C] space-y-4">
           <div className="flex flex-wrap gap-2">
             <input
               type="text"
@@ -825,14 +1009,13 @@ export function AdminPanelView({
                   </div>
                   <div className="flex flex-wrap gap-1.5 text-[10px] font-black">
                     {u.isVip && <span className="rounded-full bg-[#F5C451] px-2.5 py-0.5 text-[#1A0E04]">VIP</span>}
-                    {u.gogginsAccess && <span className="rounded-full bg-[#0B0D0C] px-2.5 py-0.5 text-[#6CE52B]">GOGGINS</span>}
                     {u.banned && <span className="rounded-full bg-rose-500 px-2.5 py-0.5 text-white">BANNED</span>}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5 text-[11px]">
-                  <button type="button" onClick={() => grantEntitlement(u.uid, "vip", 30)} className="rounded-full bg-[#6CE52B]/25 px-2.5 py-1 font-bold cursor-pointer">+1M VIP</button>
-                  <button type="button" onClick={() => grantEntitlement(u.uid, "goggins", customDaysInput)} className="rounded-full bg-[#0B0D0C] text-[#6CE52B] px-2.5 py-1 font-bold cursor-pointer">+{customDaysInput}d Goggins</button>
-                  <button type="button" onClick={() => revokeEntitlement(u.uid, "all")} className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-1 font-bold cursor-pointer">{isKu ? "وەرگرتنەوەی هەمووی" : "Revoke All"}</button>
+                  <button type="button" onClick={() => grantEntitlement(u.uid, 30)} className="rounded-full bg-[#6CE52B]/25 px-2.5 py-1 font-bold cursor-pointer">+1M VIP</button>
+                  <button type="button" onClick={() => grantEntitlement(u.uid, customDaysInput)} className="rounded-full bg-[#0B0D0C] text-[#6CE52B] px-2.5 py-1 font-bold cursor-pointer">+{customDaysInput}d VIP</button>
+                  <button type="button" onClick={() => revokeEntitlement(u.uid)} className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-1 font-bold cursor-pointer">{isKu ? "وەرگرتنەوەی هەمووی" : "Revoke All"}</button>
                   {u.role !== "admin" && !u.banned && (
                     <button type="button" onClick={() => setBanTargetUid(u.uid)} className="inline-flex items-center gap-1 rounded-full bg-rose-600 text-white px-2.5 py-1 font-bold cursor-pointer">
                       <Ban className="h-3 w-3" /> {isKu ? "باند" : "Ban"}
@@ -878,6 +1061,7 @@ export function AdminPanelView({
               </div>
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -1065,11 +1249,10 @@ export function AdminPanelView({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               <input value={newPkgTitle} onChange={(e) => setNewPkgTitle(e.target.value)} placeholder={isKu ? "ناوی پاکێج..." : "Package title..."} className="rounded-xl bg-[#F4F6F4] px-3 py-2 font-bold" />
               <input value={newPkgSub} onChange={(e) => setNewPkgSub(e.target.value)} placeholder={isKu ? "ژێردێڕی کورت..." : "Subtitle..."} className="rounded-xl bg-[#F4F6F4] px-3 py-2" />
-              <select value={newPkgTier} onChange={(e) => setNewPkgTier(e.target.value as NonNullable<GogginsPackageConfig["tier"]>)} className="rounded-xl bg-[#F4F6F4] px-3 py-2 font-bold">
+              <select value={newPkgTier} onChange={(e) => setNewPkgTier(e.target.value as NonNullable<MembershipPackageConfig["tier"]>)} className="rounded-xl bg-[#F4F6F4] px-3 py-2 font-bold">
                 <option value="lite">Lite</option>
                 <option value="pro">Pro</option>
                 <option value="vip">VIP</option>
-                <option value="goggins">Goggins</option>
               </select>
               <div className="grid grid-cols-2 gap-2">
                 <input type="number" value={newPkgPrice} onChange={(e) => setNewPkgPrice(Number(e.target.value))} placeholder="IQD" className="rounded-xl bg-[#F4F6F4] px-3 py-2 font-mono font-bold" />
@@ -1399,7 +1582,11 @@ export function AdminPanelView({
             </div>
           </div>
 
-          <SecurityCenterCard language={language} userEmail={userEmail} />
+          <SecurityCenterCard
+            language={language}
+            userEmail={userEmail}
+            onLockAdminPin={onLockAdminPin}
+          />
         </div>
       )}
 

@@ -21,6 +21,8 @@ const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 
 // Explicit CORS allowlist (never "*" on authenticated endpoints)
 const ALLOWED_ORIGINS: string[] = [
+  "https://kurdfit.ai.studio",
+  "https://www.kurdfit.ai.studio",
   "https://ais-dev-xggsfgheugvuxkrfcl5efp-73666753103.europe-west3.run.app",
   "https://ais-pre-xggsfgheugvuxkrfcl5efp-73666753103.europe-west3.run.app",
   "https://studied-network-2g33w.web.app",
@@ -374,10 +376,10 @@ export const doctorChatProxy = onCall(
     const text = await runWithBackoff(
       async () => {
         const interaction = await ai.interactions.create({
-          model: "gemini-helium",
+          model: "gemini-3.5-flash-lite",
           input: combinedInput,
           system_instruction: buildDoctorSystemInstruction(language, dialect),
-          generation_config: { thinking_level: "low" },
+          generation_config: { thinking_level: "minimal" },
           store: false,
         });
         return (interaction.output_text || "").trim();
@@ -455,7 +457,7 @@ export const analyzeMealProxy = onCall(
     const analysisText = await runWithBackoff(
       async () => {
         const interaction = await ai.interactions.create({
-          model: "gemini-helium",
+          model: "gemini-3.5-flash-lite",
           input: [
             { type: "image", mime_type: mimeType, data: imageBase64 },
             {
@@ -465,6 +467,7 @@ export const analyzeMealProxy = onCall(
                 "Estimate dish items, portion grams, calories, protein, fat, net carbs, sodium mg, and keto suitability.",
             },
           ],
+          generation_config: { thinking_level: "minimal" },
           system_instruction: `${instruction} Return clean JSON with fields: dishName, calories, proteinG, fatG, netCarbsG, sodiumMg, isKeto, summary.`,
           response_format: {
             type: "text",

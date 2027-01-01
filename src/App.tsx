@@ -2,24 +2,23 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { MotionConfig, AnimatePresence, motion } from "framer-motion";
 import { Ban, Check, LogOut } from "lucide-react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { auth, testConnection } from "./firebase";
+import { auth, isFirestoreOfflineError, testConnection } from "./firebase";
 import {
-  addCookieDoc,
-  addFearDoc,
   addMealDoc,
   broadcastNotificationAdmin,
-  deleteCookieDoc,
+  clearMealsDocs,
   deleteMealDoc,
   ensureUserWorkspace,
   loadPublicProjects,
   loadPublicPromoConfig,
   loadPublicSocialLinks,
   loadRecentNotifications,
+  saveDailyLogDoc,
   saveDailyRewardDoc,
   saveProjectsAdmin,
   savePromoConfigAdmin,
   saveSocialLinksAdmin,
-  updateFearCompletedDoc,
+  sendPresenceHeartbeat,
   updateProfileDoc,
 } from "./services/firestoreSync";
 import { GlobalAudioProvider } from "./contexts/AudioPlayerContext";
@@ -34,9 +33,23 @@ import { PromoCountdownBanner } from "./components/PromoCountdownBanner";
 import { NotificationsModal } from "./components/NotificationsModal";
 import { ProfileEditModal } from "./components/ProfileEditModal";
 import { DataExportCardModal } from "./components/DataExportCardModal";
+import { AdminPinGateModal } from "./components/AdminPinGateModal";
+import {
+  SubscriptionCelebrationModal,
+  type CelebrationPlanId,
+} from "./components/SubscriptionCelebrationModal";
 import { sumMeals } from "./utils/ketoMath";
 import { DEFAULT_REWARD_STATE } from "./utils/dailyReward";
+import {
+  computeDailyLogEntry,
+  detectDeviceLabel,
+  getLocalDateKey,
+  hasDayActivity,
+  mergeDailyLogs,
+  shouldRolloverDay,
+} from "./utils/dailyRollover";
 import { ADMIN_EMAIL, isAdminEmail } from "./utils/authSecurity";
+import { apiFetch, setAdminStepupToken } from "./utils/apiClient";
 import type {
   AccessibilitySettings,
   AiActionProposal,
@@ -44,14 +57,13 @@ import type {
   AppNotificationItem,
   AuthUser,
   BrandingConfig,
+  DailyLogEntry,
   DailyRewardState,
-  FearEntry,
   FoodItem,
-  GogginsCookie,
-  GogginsPackageConfig,
   HelpTicket,
   KurdishDialect,
   MealEntry,
+  MembershipPackageConfig,
   NavTab,
   PaymentMethodConfig,
   PaymentRequestRecord,
@@ -148,7 +160,6 @@ function makeEmptyProfile(name = "بەکارهێنەر", email = "", role: "user
     liteTrialUntilIso: null,
     gogginsTrialUsed: false,
     gogginsTrialUntilIso: null,
-    gogginsPaidUntilIso: null,
     bannedUntilIso: null,
     banReason: undefined,
   };
@@ -194,7 +205,7 @@ const DEFAULT_PROMO_BANNER: PromoBannerConfig = {
   labelEn: "Kurd Fit Launch Offer",
 };
 
-const DEFAULT_PACKAGES: GogginsPackageConfig[] = [
+const DEFAULT_PACKAGES: MembershipPackageConfig[] = [
   {
     id: "pkg_lite",
     titleKu: "پاکێجی لایت (Lite)",
@@ -214,16 +225,16 @@ const DEFAULT_PACKAGES: GogginsPackageConfig[] = [
     enabledMethods: ["fastpay", "fib", "zaincash"],
   },
   {
-    id: "pkg_goggins",
-    titleKu: "پاکێجی گۆگینز مۆد (Goggins)",
-    subtitleKu: "دۆخی گۆگینز + دەنگ لە باکگراوند + ٧ ڕۆژ تاقیکردنەوە",
-    tier: "goggins",
+    id: "pkg_pro",
+    titleKu: "پاکێجی کیتۆ پڕۆ (Pro)",
+    subtitleKu: "پڕۆ و تەواوی تایبەتمەندییەکانی دکتۆر AI و وەرزش",
+    tier: "pro",
     durationDays: 30,
     priceIqd: 15000,
     featuresKu: [
-      "دۆخی تەواوی گۆگینز و ئەرکە سەربازییەکان",
-      "لێدانی دەنگ و میوزیک لە باکگراوند + مینی بار",
-      "دکتۆری AI بە جلوبەرگی سەری گوێگرەوە",
+      "سکانەری تێکەڵاوی خواردن بێ سنوور",
+      "مێژووی هەموو گفتوگۆکانی دکتۆر AI",
+      "دەنگ لە باکگراوند و ڕووکاری PRO",
     ],
     discountActive: false,
     discountType: "percent",
@@ -239,7 +250,7 @@ const DEFAULT_PACKAGES: GogginsPackageConfig[] = [
     durationDays: 30,
     priceIqd: 25000,
     featuresKu: [
-      "هەموو تایبەتمەندییەکانی لایت و گۆگینز",
+      "هەموو تایبەتمەندییەکانی لایت و پڕۆ",
       "گۆڕینی ڕووکاری STD / PRO / VIP",
       "ئەولەویەت لە ناوەندی یارمەتیی کورد فیت",
     ],
@@ -286,12 +297,11 @@ const FONT_SCALE_MAP = {
 interface AccountSnapshot {
   profile: UserProfile;
   meals: MealEntry[];
+  dailyLogs?: DailyLogEntry[];
+  activeDateKey?: string;
   waterMl: number;
   ketoneMmol: number;
   glucoseMgDl: number;
-  cookies: GogginsCookie[];
-  fears: FearEntry[];
-  penaltyPushups: number;
   rewardState: DailyRewardState;
   readNotificationIds: string[];
   language: AppLanguage;
@@ -343,32 +353,61 @@ export default function App() {
       : null
   );
   const [view, setView] = useState<"auth" | "landing" | "app">(autoStart ? "app" : "landing");
-  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    try {
+      const requested = new URLSearchParams(window.location.search).get("tab");
+      if (requested === "workout" || requested === "camera_tracker" || requested === "gym_guide") {
+        return "workout";
+      }
+      if (requested === "goggins" || requested === "ai" || requested === "foods" || requested === "fasting_gym" || requested === "planner" || requested === "analytics" || requested === "vip") {
+        return requested;
+      }
+    } catch {
+      // ignore
+    }
+    return "dashboard";
+  });
   const [language, setLanguage] = useState<AppLanguage>("ku");
   const [dialect, setDialect] = useState<KurdishDialect>("sorani");
 
+  const initialAutoSnap = useMemo(() => {
+    if (!autoStart) return null;
+    try {
+      return readAccountSnapshot(ADMIN_EMAIL);
+    } catch {
+      return null;
+    }
+  }, [autoStart]);
+
   const [profile, setProfile] = useState<UserProfile>(() =>
     autoStart
-      ? makeEmptyProfile("ئارام", ADMIN_EMAIL, "admin")
+      ? initialAutoSnap?.profile ?? makeEmptyProfile("ئارام", ADMIN_EMAIL, "admin")
       : makeEmptyProfile("بەکارهێنەر", "", "user")
   );
-  const [meals, setMeals] = useState<MealEntry[]>([]);
-  const [waterMl, setWaterMl] = useState(0);
+  const [meals, setMeals] = useState<MealEntry[]>(() => initialAutoSnap?.meals ?? []);
+  const [dailyLogs, setDailyLogs] = useState<DailyLogEntry[]>(() =>
+    Array.isArray(initialAutoSnap?.dailyLogs) ? initialAutoSnap.dailyLogs : []
+  );
+  const [activeDateKey, setActiveDateKey] = useState<string>(
+    () => initialAutoSnap?.activeDateKey || getLocalDateKey()
+  );
+  const [waterMl, setWaterMl] = useState(() => initialAutoSnap?.waterMl ?? 0);
   const [sleepHours] = useState(0);
-  const [ketoneMmol, setKetoneMmol] = useState(0);
-  const [glucoseMgDl, setGlucoseMgDl] = useState(0);
-  const [cookies, setCookies] = useState<GogginsCookie[]>([]);
-  const [fears, setFears] = useState<FearEntry[]>([]);
-  const [penaltyPushups, setPenaltyPushups] = useState(0);
-  const [rewardState, setRewardState] = useState<DailyRewardState>(DEFAULT_REWARD_STATE);
-  const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
+  const [ketoneMmol, setKetoneMmol] = useState(() => initialAutoSnap?.ketoneMmol ?? 0);
+  const [glucoseMgDl, setGlucoseMgDl] = useState(() => initialAutoSnap?.glucoseMgDl ?? 0);
+  const [rewardState, setRewardState] = useState<DailyRewardState>(
+    () => initialAutoSnap?.rewardState ?? DEFAULT_REWARD_STATE
+  );
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() =>
+    Array.isArray(initialAutoSnap?.readNotificationIds) ? initialAutoSnap.readNotificationIds : []
+  );
 
   const [branding, setBranding] = useState<BrandingConfig>(DEFAULT_BRANDING);
   const [socialLinks, setSocialLinks] = useState<SocialLinkItem[]>(DEFAULT_SOCIALS);
   const [projects, setProjects] = useState<ProjectLinkItem[]>(DEFAULT_PROJECTS);
   const [promoBanner, setPromoBanner] = useState<PromoBannerConfig>(DEFAULT_PROMO_BANNER);
   const [notifications, setNotifications] = useState<AppNotificationItem[]>(DEFAULT_NOTIFICATIONS);
-  const [packages, setPackages] = useState<GogginsPackageConfig[]>(DEFAULT_PACKAGES);
+  const [packages, setPackages] = useState<MembershipPackageConfig[]>(DEFAULT_PACKAGES);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>(DEFAULT_PAYMENT_METHODS);
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequestRecord[]>([]);
   const [helpTickets, setHelpTickets] = useState<HelpTicket[]>([]);
@@ -380,10 +419,28 @@ export default function App() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [adminPinUnlocked, setAdminPinUnlocked] = useState(false);
+  const [adminPinOpen, setAdminPinOpen] = useState(false);
+  const [celebration, setCelebration] = useState<{
+    open: boolean;
+    plan: CelebrationPlanId;
+    durationLabel?: string;
+  }>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get("celebrate");
+      if (p === "lite" || p === "pro" || p === "vip" || p === "goggins") {
+        return { open: true, plan: p, durationLabel: "30 DAYS" };
+      }
+    } catch {
+      // ignore
+    }
+    return { open: false, plan: "pro" };
+  });
   const [toast, setToast] = useState<string | null>(null);
   const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
   const [cloudReady, setCloudReady] = useState(false);
   const skipNextProfileSyncRef = useRef(true);
+  const snapshotHydratedRef = useRef(autoStart);
 
   const activeAccountKey = authUser
     ? authUser.email && authUser.email !== "guest@kurdfit.app"
@@ -392,10 +449,6 @@ export default function App() {
     : null;
 
   const isAdmin = profile.role === "admin" || isAdminEmail(profile.email);
-  const gogginsUnlocked =
-    isAdmin ||
-    isFutureIso(profile.gogginsPaidUntilIso) ||
-    isFutureIso(profile.gogginsTrialUntilIso);
   const isBanned = Boolean(authUser && !isAdmin && isFutureIso(profile.bannedUntilIso));
 
   // Hydrate global settings
@@ -428,12 +481,11 @@ export default function App() {
             if (snap) {
               setProfile(snap.profile);
               setMeals(snap.meals || []);
+              setDailyLogs(Array.isArray(snap.dailyLogs) ? snap.dailyLogs : []);
+              setActiveDateKey(snap.activeDateKey || getLocalDateKey());
               setWaterMl(snap.waterMl || 0);
               setKetoneMmol(snap.ketoneMmol || 0);
               setGlucoseMgDl(snap.glucoseMgDl || 0);
-              setCookies(snap.cookies || []);
-              setFears(snap.fears || []);
-              setPenaltyPushups(snap.penaltyPushups || 0);
               setRewardState(snap.rewardState || DEFAULT_REWARD_STATE);
               setReadNotificationIds(Array.isArray(snap.readNotificationIds) ? snap.readNotificationIds : []);
               if (snap.language) setLanguage(snap.language);
@@ -444,11 +496,19 @@ export default function App() {
           }
         }
       }
+      snapshotHydratedRef.current = true;
     } catch {
+      snapshotHydratedRef.current = true;
       // Ignore storage errors
     }
 
     void testConnection();
+    void apiFetch("/api/security/admin-pin/status", { method: "GET", maxRetries: 0, dedupe: false })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.unlocked) setAdminPinUnlocked(true);
+      })
+      .catch(() => {});
     void (async () => {
       const [links, prjs, promo, notifs] = await Promise.all([
         loadPublicSocialLinks(),
@@ -511,18 +571,17 @@ export default function App() {
     helpTickets,
   ]);
 
-  // Persist per-account snapshot
+  // Persist per-account snapshot (guarded so initial unhydrated mount never overwrites saved data)
   useEffect(() => {
-    if (!activeAccountKey) return;
+    if (!activeAccountKey || !snapshotHydratedRef.current) return;
     writeAccountSnapshot(activeAccountKey, {
       profile,
       meals,
+      dailyLogs,
+      activeDateKey,
       waterMl,
       ketoneMmol,
       glucoseMgDl,
-      cookies,
-      fears,
-      penaltyPushups,
       rewardState,
       readNotificationIds,
       language,
@@ -533,12 +592,11 @@ export default function App() {
     activeAccountKey,
     profile,
     meals,
+    dailyLogs,
+    activeDateKey,
     waterMl,
     ketoneMmol,
     glucoseMgDl,
-    cookies,
-    fears,
-    penaltyPushups,
     rewardState,
     readNotificationIds,
     language,
@@ -548,7 +606,23 @@ export default function App() {
 
   // Subscribe to real Firebase Auth state
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+    let active = true;
+    let retryTimer: number | null = null;
+    let onlineHandler: (() => void) | null = null;
+
+    const clearPendingRetry = () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (onlineHandler) {
+        window.removeEventListener("online", onlineHandler);
+        onlineHandler = null;
+      }
+    };
+
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      clearPendingRetry();
       if (!fbUser) {
         setFirebaseUid(null);
         setCloudReady(false);
@@ -574,80 +648,181 @@ export default function App() {
       const localSnap = readAccountSnapshot(email);
       const zeroProfile = makeEmptyProfile(mappedAuth.name, mappedAuth.email, mappedAuth.role);
 
-      try {
-        skipNextProfileSyncRef.current = true;
-        const hydrated = await ensureUserWorkspace(
-          fbUser.uid,
-          fbUser.emailVerified,
-          localSnap?.profile
-            ? { ...zeroProfile, ...localSnap.profile, email: mappedAuth.email, role: mappedAuth.role }
-            : zeroProfile,
-          {
-            waterMl: localSnap?.waterMl ?? 0,
-            ketoneMmol: localSnap?.ketoneMmol ?? 0,
-            glucoseMgDl: localSnap?.glucoseMgDl ?? 0,
-            penaltyPushups: localSnap?.penaltyPushups ?? 0,
-            language: localSnap?.language ?? "ku",
-            dialect: localSnap?.dialect ?? "sorani",
-            accessibility: localSnap?.accessibility ?? DEFAULT_ACCESSIBILITY,
-            readNotificationIds: localSnap?.readNotificationIds ?? [],
-          }
-        );
-        const permOnboarded = hasPermanentOnboarding(email) || Boolean(hydrated.profile.onboardingComplete) || Boolean(localSnap?.profile?.onboardingComplete);
-        if (permOnboarded) markPermanentOnboarding(email);
-        setProfile({ ...hydrated.profile, onboardingComplete: permOnboarded });
-        setMeals(hydrated.meals);
-        setCookies(hydrated.cookies);
-        setFears(hydrated.fears);
-        const permRewardLock = readPermanentRewardLock(email);
-        const mergedRewardLast =
-          permRewardLock && (!hydrated.rewardState?.lastPlayedAt || Date.parse(permRewardLock) > Date.parse(hydrated.rewardState.lastPlayedAt))
-            ? permRewardLock
-            : hydrated.rewardState?.lastPlayedAt || null;
-        if (mergedRewardLast) writePermanentRewardLock(email, mergedRewardLast);
-        setRewardState({ ...hydrated.rewardState, lastPlayedAt: mergedRewardLast });
-        setWaterMl(hydrated.waterMl);
-        setKetoneMmol(hydrated.ketoneMmol);
-        setGlucoseMgDl(hydrated.glucoseMgDl);
-        setPenaltyPushups(hydrated.penaltyPushups);
-        setLanguage(hydrated.language);
-        setDialect(hydrated.dialect);
-        setAccessibility(hydrated.accessibility);
-        setReadNotificationIds(
-          Array.from(
-            new Set([...(localSnap?.readNotificationIds ?? []), ...(hydrated.readNotificationIds ?? [])])
-          )
-        );
-        setCloudReady(true);
-      } catch (err) {
-        console.error("Failed to hydrate Firestore workspace:", err);
+      const applyLocalFallback = () => {
+        const todayKey = getLocalDateKey();
         if (localSnap) {
-          setProfile(localSnap.profile);
-          setMeals(localSnap.meals || []);
-          setCookies(localSnap.cookies || []);
-          setFears(localSnap.fears || []);
-          setWaterMl(localSnap.waterMl || 0);
-          setKetoneMmol(localSnap.ketoneMmol || 0);
-          setGlucoseMgDl(localSnap.glucoseMgDl || 0);
-          setPenaltyPushups(localSnap.penaltyPushups || 0);
+          const prevKey = localSnap.activeDateKey || todayKey;
+          const prevLogs = Array.isArray(localSnap.dailyLogs) ? localSnap.dailyLogs : [];
+          if (shouldRolloverDay(prevKey, todayKey)) {
+            const archived = computeDailyLogEntry({
+              dateKey: prevKey,
+              meals: localSnap.meals || [],
+              profile: localSnap.profile,
+              waterMl: localSnap.waterMl || 0,
+              ketoneMmol: localSnap.ketoneMmol || 0,
+              glucoseMgDl: localSnap.glucoseMgDl || 0,
+            });
+            const nextLogs = hasDayActivity(archived)
+              ? mergeDailyLogs(prevLogs, [archived])
+              : prevLogs;
+            setProfile({
+              ...localSnap.profile,
+              streakDays: hasDayActivity(archived)
+                ? (localSnap.profile.streakDays || 0) + 1
+                : localSnap.profile.streakDays,
+            });
+            setMeals([]);
+            setWaterMl(0);
+            setKetoneMmol(0);
+            setGlucoseMgDl(0);
+            setDailyLogs(nextLogs);
+            setActiveDateKey(todayKey);
+          } else {
+            setProfile(localSnap.profile);
+            setMeals(localSnap.meals || []);
+            setDailyLogs(prevLogs);
+            setActiveDateKey(prevKey);
+            setWaterMl(localSnap.waterMl || 0);
+            setKetoneMmol(localSnap.ketoneMmol || 0);
+            setGlucoseMgDl(localSnap.glucoseMgDl || 0);
+          }
           setRewardState(localSnap.rewardState || DEFAULT_REWARD_STATE);
           setReadNotificationIds(localSnap.readNotificationIds || []);
         } else {
           setProfile(zeroProfile);
           setMeals([]);
-          setCookies([]);
-          setFears([]);
+          setDailyLogs([]);
+          setActiveDateKey(todayKey);
           setWaterMl(0);
           setKetoneMmol(0);
           setGlucoseMgDl(0);
-          setPenaltyPushups(0);
           setRewardState(DEFAULT_REWARD_STATE);
           setReadNotificationIds([]);
         }
         setCloudReady(false);
-      }
+      };
+
+      const hydrateWorkspace = async (retryCount: number) => {
+        if (!active) return;
+        try {
+          skipNextProfileSyncRef.current = true;
+          const hydrated = await ensureUserWorkspace(
+            fbUser.uid,
+            fbUser.emailVerified,
+            localSnap?.profile
+              ? { ...zeroProfile, ...localSnap.profile, email: mappedAuth.email, role: mappedAuth.role }
+              : zeroProfile,
+            {
+              waterMl: localSnap?.waterMl ?? 0,
+              ketoneMmol: localSnap?.ketoneMmol ?? 0,
+              glucoseMgDl: localSnap?.glucoseMgDl ?? 0,
+              language: localSnap?.language ?? "ku",
+              dialect: localSnap?.dialect ?? "sorani",
+              accessibility: localSnap?.accessibility ?? DEFAULT_ACCESSIBILITY,
+              readNotificationIds: localSnap?.readNotificationIds ?? [],
+              activeDateKey: localSnap?.activeDateKey || getLocalDateKey(),
+            }
+          );
+          if (!active) return;
+          const permOnboarded = hasPermanentOnboarding(email) || Boolean(hydrated.profile.onboardingComplete) || Boolean(localSnap?.profile?.onboardingComplete);
+          if (permOnboarded) markPermanentOnboarding(email);
+          const todayKey = getLocalDateKey();
+          const storedDateKey = hydrated.activeDateKey || hydrated.profile.activeDateKey || localSnap?.activeDateKey || todayKey;
+          let nextLogs = mergeDailyLogs(localSnap?.dailyLogs ?? [], hydrated.dailyLogs ?? []);
+          let nextMeals = hydrated.meals;
+          let nextWaterMl = hydrated.waterMl;
+          let nextKetoneMmol = hydrated.ketoneMmol;
+          let nextGlucoseMgDl = hydrated.glucoseMgDl;
+          let nextStreak = hydrated.profile.streakDays || 0;
+
+          if (shouldRolloverDay(storedDateKey, todayKey)) {
+            const archived = computeDailyLogEntry({
+              dateKey: storedDateKey,
+              meals: hydrated.meals,
+              profile: hydrated.profile,
+              waterMl: hydrated.waterMl,
+              ketoneMmol: hydrated.ketoneMmol,
+              glucoseMgDl: hydrated.glucoseMgDl,
+            });
+            if (hasDayActivity(archived)) {
+              nextLogs = mergeDailyLogs(nextLogs, [archived]);
+              nextStreak += 1;
+              void saveDailyLogDoc(fbUser.uid, archived).catch((e) =>
+                console.warn("Archive daily log failed:", e)
+              );
+            }
+            if (hydrated.meals.length > 0) {
+              void clearMealsDocs(fbUser.uid, hydrated.meals.map((m) => m.id)).catch((e) =>
+                console.warn("Clear rolled-over meals failed:", e)
+              );
+            }
+            nextMeals = [];
+            nextWaterMl = 0;
+            nextKetoneMmol = 0;
+            nextGlucoseMgDl = 0;
+          }
+
+          setProfile({
+            ...hydrated.profile,
+            onboardingComplete: permOnboarded,
+            streakDays: nextStreak,
+            activeDateKey: todayKey,
+          });
+          setMeals(nextMeals);
+          setDailyLogs(nextLogs);
+          setActiveDateKey(todayKey);
+          const permRewardLock = readPermanentRewardLock(email);
+          const mergedRewardLast =
+            permRewardLock && (!hydrated.rewardState?.lastPlayedAt || Date.parse(permRewardLock) > Date.parse(hydrated.rewardState.lastPlayedAt))
+              ? permRewardLock
+              : hydrated.rewardState?.lastPlayedAt || null;
+          if (mergedRewardLast) writePermanentRewardLock(email, mergedRewardLast);
+          setRewardState({ ...hydrated.rewardState, lastPlayedAt: mergedRewardLast });
+          setWaterMl(nextWaterMl);
+          setKetoneMmol(nextKetoneMmol);
+          setGlucoseMgDl(nextGlucoseMgDl);
+          setLanguage(hydrated.language);
+          setDialect(hydrated.dialect);
+          setAccessibility(hydrated.accessibility);
+          setReadNotificationIds(
+            Array.from(
+              new Set([...(localSnap?.readNotificationIds ?? []), ...(hydrated.readNotificationIds ?? [])])
+            )
+          );
+          setCloudReady(true);
+        } catch (err) {
+          if (!active) return;
+          if (isFirestoreOfflineError(err)) {
+            console.warn(
+              "[KurdFit] Cloud Firestore temporarily unreachable; using local snapshot and will retry sync automatically."
+            );
+            applyLocalFallback();
+            if (retryCount < 3) {
+              clearPendingRetry();
+              onlineHandler = () => {
+                clearPendingRetry();
+                void hydrateWorkspace(retryCount + 1);
+              };
+              window.addEventListener("online", onlineHandler, { once: true });
+              retryTimer = window.setTimeout(() => {
+                clearPendingRetry();
+                void hydrateWorkspace(retryCount + 1);
+              }, 15_000);
+            }
+            return;
+          }
+          console.error("Failed to hydrate Firestore workspace:", err);
+          applyLocalFallback();
+        }
+      };
+
+      void hydrateWorkspace(0);
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      clearPendingRetry();
+      unsubscribe();
+    };
   }, []);
 
   // Debounced cloud sync
@@ -657,6 +832,7 @@ export default function App() {
       skipNextProfileSyncRef.current = false;
       return;
     }
+    const totalsNow = sumMeals(meals);
     const timer = window.setTimeout(() => {
       void updateProfileDoc(
         firebaseUid,
@@ -665,11 +841,16 @@ export default function App() {
           waterMl,
           ketoneMmol,
           glucoseMgDl,
-          penaltyPushups,
           language,
           dialect,
           accessibility,
           readNotificationIds,
+          activeDateKey,
+          isOnline: true,
+          lastSeenIso: new Date().toISOString(),
+          deviceLabel: detectDeviceLabel(),
+          todayCalories: totalsNow.calories,
+          todayNetCarbsG: totalsNow.netCarbsG,
         },
         Boolean(auth.currentUser?.emailVerified)
       ).catch((e) => console.error("Profile sync failed:", e));
@@ -679,14 +860,15 @@ export default function App() {
     firebaseUid,
     cloudReady,
     profile,
+    meals,
     waterMl,
     ketoneMmol,
     glucoseMgDl,
-    penaltyPushups,
     language,
     dialect,
     accessibility,
     readNotificationIds,
+    activeDateKey,
   ]);
 
   // Apply RTL/LTR (Ku + Ar = RTL, En = LTR) and accessibility classes to <html>
@@ -707,6 +889,115 @@ export default function App() {
   };
 
   const totals = useMemo(() => sumMeals(meals), [meals]);
+
+  // Live 24h midnight rollover check (runs every 60s when app stays open past midnight)
+  const rolloverSnapshotRef = useRef({
+    activeDateKey,
+    meals,
+    profile,
+    waterMl,
+    ketoneMmol,
+    glucoseMgDl,
+    firebaseUid,
+    cloudReady,
+    language,
+  });
+  rolloverSnapshotRef.current = {
+    activeDateKey,
+    meals,
+    profile,
+    waterMl,
+    ketoneMmol,
+    glucoseMgDl,
+    firebaseUid,
+    cloudReady,
+    language,
+  };
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const snap = rolloverSnapshotRef.current;
+      const todayKey = getLocalDateKey();
+      if (!shouldRolloverDay(snap.activeDateKey, todayKey)) return;
+      const archived = computeDailyLogEntry({
+        dateKey: snap.activeDateKey,
+        meals: snap.meals,
+        profile: snap.profile,
+        waterMl: snap.waterMl,
+        ketoneMmol: snap.ketoneMmol,
+        glucoseMgDl: snap.glucoseMgDl,
+      });
+      if (hasDayActivity(archived)) {
+        setDailyLogs((prev) => mergeDailyLogs(prev, [archived]));
+        setProfile((p) => ({ ...p, streakDays: (p.streakDays || 0) + 1, activeDateKey: todayKey }));
+        if (snap.firebaseUid && snap.cloudReady) {
+          void saveDailyLogDoc(snap.firebaseUid, archived).catch((e) =>
+            console.warn("Midnight archive failed:", e)
+          );
+        }
+      } else {
+        setProfile((p) => ({ ...p, activeDateKey: todayKey }));
+      }
+      if (snap.firebaseUid && snap.cloudReady && snap.meals.length > 0) {
+        void clearMealsDocs(snap.firebaseUid, snap.meals.map((m) => m.id)).catch((e) =>
+          console.warn("Midnight clear meals failed:", e)
+        );
+      }
+      setMeals([]);
+      setWaterMl(0);
+      setKetoneMmol(0);
+      setGlucoseMgDl(0);
+      setActiveDateKey(todayKey);
+      showToast(
+        snap.language === "ku"
+          ? "ڕۆژی نوێ دەستی پێکرد — داتاکانی دوێنێ لە خشتەی مێژوودا پاشەکەوت کران"
+          : "New day started — yesterday's totals were archived to history"
+      );
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Multi-device real-time online presence heartbeat (visible to Admin)
+  const liveTotalsRef = useRef({ calories: 0, netCarbsG: 0, waterMl: 0, activeDateKey: "" });
+  liveTotalsRef.current = {
+    calories: totals.calories,
+    netCarbsG: totals.netCarbsG,
+    waterMl,
+    activeDateKey,
+  };
+
+  useEffect(() => {
+    if (!firebaseUid || !cloudReady) return;
+    const ping = (isOnline: boolean) => {
+      const t = liveTotalsRef.current;
+      void sendPresenceHeartbeat(firebaseUid, {
+        isOnline,
+        todayCalories: t.calories,
+        todayNetCarbsG: t.netCarbsG,
+        waterMl: t.waterMl,
+        activeDateKey: t.activeDateKey,
+      });
+    };
+    ping(true);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        ping(true);
+      }
+    }, 60_000);
+    const onVisibility = () => {
+      ping(document.visibilityState === "visible");
+    };
+    const onPageHide = () => {
+      ping(false);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [firebaseUid, cloudReady]);
 
   const visibleNotifications = useMemo(
     () => notifications.filter((n) => n.targetUid !== "admin" || isAdmin),
@@ -756,7 +1047,16 @@ export default function App() {
     setMeals((prev) => [entry, ...prev]);
     setProfile((prev) => ({ ...prev, xp: prev.xp + 25 }));
     if (firebaseUid && cloudReady) {
-      void addMealDoc(firebaseUid, entry).catch((e) => console.error("Meal write failed:", e));
+      void addMealDoc(firebaseUid, entry).catch((e) => {
+        console.error("Meal write failed:", e);
+        showToast(
+          language === "ar"
+            ? "تم حفظ الوجبة محلياً — فشل المزامنة السحابية"
+            : language === "ku"
+              ? "خواردنەکە لەسەر مۆبایلەکەت سەیڤ کرا — پەیوەندیی سێرڤەر سەرکەوتوو نەبوو"
+              : "Saved locally — cloud sync failed for this meal"
+        );
+      });
     }
     showToast(language === "ku" ? `${meal.nameKu} زیاد کرا (+25 XP)` : `Logged ${meal.nameEn} (+25 XP)`);
   };
@@ -798,13 +1098,23 @@ export default function App() {
   };
 
   const handleResetAllRecords = () => {
+    const mealIdsToClear = meals.map((m) => m.id);
     setMeals([]);
     setWaterMl(0);
     setKetoneMmol(0);
     setGlucoseMgDl(0);
-    setCookies([]);
-    setFears([]);
-    setPenaltyPushups(0);
+    if (firebaseUid && cloudReady && mealIdsToClear.length > 0) {
+      void clearMealsDocs(firebaseUid, mealIdsToClear).catch((e) => {
+        console.error("Clear meals on reset failed:", e);
+        showToast(
+          language === "ar"
+            ? "فشل حذف الوجبات من السحابة"
+            : language === "ku"
+              ? "سڕینەوەی خواردنەکان لە سێرڤەر سەرکەوتوو نەبوو"
+              : "Failed to clear meals from cloud"
+        );
+      });
+    }
     // NEVER reset rewardState cooldown lock OR onboardingComplete!
     const lockedAt = readPermanentRewardLock(activeAccountKey) || rewardState.lastPlayedAt;
     if (lockedAt) {
@@ -826,6 +1136,10 @@ export default function App() {
     );
   };
 
+  const triggerCelebration = (plan: CelebrationPlanId, durationLabel?: string) => {
+    setCelebration({ open: true, plan, durationLabel });
+  };
+
   const handleClaimLiteTrial = () => {
     if (profile.liteTrialUsed) return;
     const until = new Date(Date.now() + 7 * 86_400_000).toISOString();
@@ -836,6 +1150,10 @@ export default function App() {
       isPro: true,
       tier: prev.tier === "standard" ? "pro" : prev.tier,
     }));
+    triggerCelebration(
+      "lite",
+      language === "ku" ? "٧ ڕۆژ بێبەرامبەر" : language === "ar" ? "7 أيام مجاناً" : "7-DAY FREE TRIAL"
+    );
     showToast(
       language === "ar"
         ? "تم تفعيل تجربة لايت المجانية لمدة 7 أيام"
@@ -853,12 +1171,16 @@ export default function App() {
       gogginsTrialUsed: true,
       gogginsTrialUntilIso: until,
     }));
+    triggerCelebration(
+      "goggins",
+      language === "ku" ? "٧ ڕۆژ بێبەرامبەر" : language === "ar" ? "7 أيام مجاناً" : "7-DAY FREE TRIAL"
+    );
     showToast(
       language === "ar"
-        ? "تم تفعيل تجربة غوغينز المجانية لمدة 7 أيام"
+        ? "تم تفعيل تجربة غوغينز المجانية لمدة 7 أيام — لا أعذار!"
         : language === "ku"
-          ? "٧ ڕۆژ تاقیکردنەوەی بێبەرامبەری گۆگینز چالاک کرا"
-          : "7-day Goggins Mode trial activated!"
+          ? "٧ ڕۆژ تاقیکردنەوەی بێبەرامبەری گۆگێنس چالاک کرا — هیچ بەهانەیەک نییە!"
+          : "7-day Goggins OS free trial activated — STAY HARD!"
     );
   };
 
@@ -898,16 +1220,18 @@ export default function App() {
 
     if (decision === "approved") {
       const pkg = packages.find((p) => p.id === target.packageId);
-      const durationMs = (pkg?.durationDays || 30) * 86_400_000;
-      const untilIso = new Date(Date.now() + durationMs).toISOString();
-      const grantsGoggins = pkg?.tier === "goggins" || pkg?.tier === "vip";
       if (target.userEmail === profile.email) {
+        const nextPlan: CelebrationPlanId =
+          pkg?.tier === "vip" ? "vip" : pkg?.tier === "lite" ? "lite" : "pro";
         setProfile((prev) => ({
           ...prev,
           isPro: true,
           tier: pkg?.tier === "vip" ? "vip" : "pro",
-          gogginsPaidUntilIso: grantsGoggins ? untilIso : prev.gogginsPaidUntilIso,
         }));
+        triggerCelebration(
+          nextPlan,
+          `${target.durationDays} ${language === "ku" ? "ڕۆژ" : language === "ar" ? "يوم" : "DAYS"}`
+        );
       }
       showToast(language === "ku" ? "داواکارییەکە پەسەند کرا و پاکێج چالاک کرا" : "Payment approved");
     } else {
@@ -1044,9 +1368,9 @@ export default function App() {
     } else if (action.type === "open_daily_reward") {
       setRewardOpen(true);
     } else if (action.type === "open_admin") {
-      if (isAdmin) setActiveTab("admin");
+      handleSelectWorkspaceTab("admin");
     } else if (action.type === "navigate_tab" && p?.tab) {
-      setActiveTab(p.tab as NavTab);
+      handleSelectWorkspaceTab(p.tab as NavTab);
     } else {
       showToast(language === "ku" ? "فەرمانەکە پەسەند کرا" : "Action approved");
     }
@@ -1079,9 +1403,6 @@ export default function App() {
       setWaterMl(existing.waterMl || 0);
       setKetoneMmol(existing.ketoneMmol || 0);
       setGlucoseMgDl(existing.glucoseMgDl || 0);
-      setCookies(existing.cookies || []);
-      setFears(existing.fears || []);
-      setPenaltyPushups(existing.penaltyPushups || 0);
       const baseReward = existing.rewardState || DEFAULT_REWARD_STATE;
       const mergedLast =
         permRewardLock && (!baseReward.lastPlayedAt || Date.parse(permRewardLock) > Date.parse(baseReward.lastPlayedAt))
@@ -1101,20 +1422,42 @@ export default function App() {
       setWaterMl(0);
       setKetoneMmol(0);
       setGlucoseMgDl(0);
-      setCookies([]);
-      setFears([]);
-      setPenaltyPushups(0);
       setRewardState({ ...DEFAULT_REWARD_STATE, lastPlayedAt: permRewardLock });
       setReadNotificationIds([]);
     }
 
     setView("app");
     setActiveTab("dashboard");
+    // Prompt Admin Step-Up PIN Gate immediately when an admin account signs in
+    if (user.role === "admin" || isAdminEmail(user.email)) {
+      if (!adminPinUnlocked) {
+        setAdminPinOpen(true);
+      }
+    }
     // Strictly show 10-question onboarding ONCE on brand-new account first login ONLY
     if (isNewAccount && !alreadyOnboarded) {
       setOnboardingOpen(true);
     }
     showToast(language === "ku" ? `بەخێربێیت ${user.name}` : `Welcome, ${user.name}`);
+  };
+
+  const handleSelectWorkspaceTab = (tab: NavTab) => {
+    if (tab === "admin") {
+      if (!isAdmin) return;
+      if (!adminPinUnlocked) {
+        setAdminPinOpen(true);
+        return;
+      }
+    }
+    setActiveTab(tab);
+  };
+
+  const handleLockAdminPin = () => {
+    void apiFetch("/api/security/admin-pin/lock", { method: "POST", maxRetries: 0 }).catch(() => {});
+    setAdminStepupToken(null);
+    setAdminPinUnlocked(false);
+    if (activeTab === "admin") setActiveTab("dashboard");
+    showToast(language === "ku" ? "دەرگای ئادمین قوفڵ کرایەوە" : "Admin gate locked");
   };
 
   const handleEnterApp = (tab: NavTab = "dashboard") => {
@@ -1128,16 +1471,18 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    if (firebaseUid && cloudReady) {
+      void sendPresenceHeartbeat(firebaseUid, { isOnline: false });
+    }
     if (activeAccountKey) {
       writeAccountSnapshot(activeAccountKey, {
         profile,
         meals,
+        dailyLogs,
+        activeDateKey,
         waterMl,
         ketoneMmol,
         glucoseMgDl,
-        cookies,
-        fears,
-        penaltyPushups,
         rewardState,
         readNotificationIds,
         language,
@@ -1153,17 +1498,19 @@ export default function App() {
     if (auth.currentUser) {
       void signOut(auth).catch((e) => console.error("Sign out error:", e));
     }
+    setAdminStepupToken(null);
+    setAdminPinUnlocked(false);
+    setAdminPinOpen(false);
     setFirebaseUid(null);
     setCloudReady(false);
     setAuthUser(null);
     setProfile(makeEmptyProfile("بەکارهێنەر", "", "user"));
     setMeals([]);
+    setDailyLogs([]);
+    setActiveDateKey(getLocalDateKey());
     setWaterMl(0);
     setKetoneMmol(0);
     setGlucoseMgDl(0);
-    setCookies([]);
-    setFears([]);
-    setPenaltyPushups(0);
     setRewardState(DEFAULT_REWARD_STATE);
     setReadNotificationIds([]);
     setView("landing");
@@ -1303,7 +1650,7 @@ export default function App() {
               >
                 <AppWorkspace
                   activeTab={activeTab}
-                  onSelectTab={setActiveTab}
+                  onSelectTab={handleSelectWorkspaceTab}
                   onBackToLanding={() => setActiveTab("dashboard")}
                   onLogout={handleLogout}
                   language={language}
@@ -1329,6 +1676,9 @@ export default function App() {
                   branding={branding}
                   profile={profile}
                   meals={meals}
+                  dailyLogs={dailyLogs}
+                  activeDateKey={activeDateKey}
+                  liveAdminReady={Boolean(isAdmin && cloudReady && firebaseUid)}
                   totalCalories={totals.calories}
                   totalProteinG={totals.proteinG}
                   totalFatG={totals.fatG}
@@ -1337,10 +1687,6 @@ export default function App() {
                   sleepHours={sleepHours}
                   ketoneMmol={ketoneMmol}
                   glucoseMgDl={glucoseMgDl}
-                  cookies={cookies}
-                  fears={fears}
-                  penaltyPushups={penaltyPushups}
-                  gogginsUnlocked={gogginsUnlocked}
                   socialLinks={socialLinks}
                   projects={projects}
                   promoBanner={promoBanner}
@@ -1410,68 +1756,32 @@ export default function App() {
                   onDeleteMeal={(id) => {
                     setMeals((prev) => prev.filter((m) => m.id !== id));
                     if (firebaseUid && cloudReady) {
-                      void deleteMealDoc(firebaseUid, id).catch((e) =>
-                        console.error("Delete meal failed:", e)
-                      );
+                      void deleteMealDoc(firebaseUid, id).catch((e) => {
+                        console.error("Delete meal failed:", e);
+                        showToast(
+                          language === "ar"
+                            ? "فشل حذف الوجبة من السحابة"
+                            : language === "ku"
+                              ? "سڕینەوەی خواردنەکە لە سێرڤەر سەرکەوتوو نەبوو"
+                              : "Cloud delete failed for this meal"
+                        );
+                      });
                     }
                   }}
                   onApplyAiAction={handleApplyAiAction}
-                  onAddCookie={(title) => {
-                    const cookie = {
-                      id: `ck-${Date.now()}`,
-                      title,
-                      date: new Date().toISOString().slice(0, 10),
-                    };
-                    setCookies((prev) => [cookie, ...prev]);
-                    if (firebaseUid && cloudReady) {
-                      void addCookieDoc(firebaseUid, cookie).catch((e) =>
-                        console.error("Add cookie failed:", e)
-                      );
-                    }
-                  }}
-                  onDeleteCookie={(id) => {
-                    setCookies((prev) => prev.filter((c) => c.id !== id));
-                    if (firebaseUid && cloudReady) {
-                      void deleteCookieDoc(firebaseUid, id).catch((e) =>
-                        console.error("Delete cookie failed:", e)
-                      );
-                    }
-                  }}
-                  onAddFear={(fear, counterAction) => {
-                    const entry = {
-                      id: `fr-${Date.now()}`,
-                      fear,
-                      counterAction,
-                      completed: false,
-                    };
-                    setFears((prev) => [entry, ...prev]);
-                    if (firebaseUid && cloudReady) {
-                      void addFearDoc(firebaseUid, entry).catch((e) =>
-                        console.error("Add fear failed:", e)
-                      );
-                    }
-                  }}
-                  onToggleFear={(id) => {
-                    let nextCompleted = false;
-                    setFears((prev) =>
-                      prev.map((f) => {
-                        if (f.id !== id) return f;
-                        nextCompleted = !f.completed;
-                        return { ...f, completed: nextCompleted };
-                      })
-                    );
-                    if (firebaseUid && cloudReady) {
-                      void updateFearCompletedDoc(firebaseUid, id, nextCompleted).catch((e) =>
-                        console.error("Toggle fear failed:", e)
-                      );
-                    }
-                  }}
-                  onUpdatePenaltyPushups={(delta) =>
-                    setPenaltyPushups((prev) => Math.max(0, prev + delta))
-                  }
                   onCompleteWorkout={() => {
                     setProfile((prev) => ({ ...prev, xp: prev.xp + 100 }));
                     showToast(language === "ku" ? "ڕاهێنان تۆمار کرا (+100 XP)" : "Workout logged (+100 XP)");
+                  }}
+                  onSaveWalkSession={(summary) => {
+                    setProfile((prev) => ({ ...prev, xp: prev.xp + 120 }));
+                    showToast(
+                      language === "ku"
+                        ? `ڕۆشتنەکە سەیڤ کرا: ${summary.distanceKm.toFixed(2)} كم · ${summary.calories} kcal (+120 XP)`
+                        : language === "ar"
+                          ? `تم حفظ المشي: ${summary.distanceKm.toFixed(2)} كم · ${summary.calories} سعرة (+120 XP)`
+                          : `Walk saved: ${summary.distanceKm.toFixed(2)} km · ${summary.calories} kcal (+120 XP)`
+                    );
                   }}
                   onUpdateBioMetrics={(glucose, ketones) => {
                     setGlucoseMgDl(glucose);
@@ -1481,13 +1791,22 @@ export default function App() {
                   onToggleRamadan={() =>
                     setProfile((prev) => ({ ...prev, ramadanMode: !prev.ramadanMode }))
                   }
-                  onTogglePro={() =>
+                  onTogglePro={() => {
+                    const willEnable = !profile.isPro;
                     setProfile((prev) => ({
                       ...prev,
-                      isPro: !prev.isPro,
-                      tier: !prev.isPro ? "pro" : "standard",
-                    }))
-                  }
+                      isPro: willEnable,
+                      tier: willEnable ? "pro" : "standard",
+                    }));
+                    if (willEnable) {
+                      triggerCelebration("pro", language === "ku" ? "چالاککراو" : "ACTIVE");
+                    }
+                  }}
+                  onAwardXp={(xp, message) => {
+                    setProfile((prev) => ({ ...prev, xp: prev.xp + xp }));
+                    showToast(message);
+                  }}
+                  onLockAdminPin={handleLockAdminPin}
                 />
               </motion.div>
             )}
@@ -1534,8 +1853,6 @@ export default function App() {
           waterMl={waterMl}
           ketoneMmol={ketoneMmol}
           glucoseMgDl={glucoseMgDl}
-          cookies={cookies}
-          fears={fears}
           onClose={() => setExportOpen(false)}
         />
 
@@ -1544,10 +1861,26 @@ export default function App() {
           language={language}
           profile={profile}
           onClose={() => setOnboardingOpen(false)}
-          onComplete={(patch) => {
+          onComplete={(patch, focusTrack) => {
             markPermanentOnboarding(activeAccountKey);
+            if (focusTrack) {
+              try {
+                window.localStorage.setItem(`kf_focus_track_${activeAccountKey || "guest"}`, focusTrack);
+              } catch {
+                // ignore storage errors
+              }
+            }
             setProfile((prev) => ({ ...prev, ...patch, onboardingComplete: true }));
-            showToast(language === "ku" ? "پلان و ئامانجەکان پاشەکەوت کران" : "Plan targets saved");
+            if (focusTrack === "goggins") {
+              setActiveTab("goggins");
+              showToast(
+                language === "ku"
+                  ? "بەخێربێیت بۆ گۆگێنس — هیچ بەهانەیەک نییە!"
+                  : "Welcome to Goggins OS — STAY HARD!"
+              );
+            } else {
+              showToast(language === "ku" ? "پلان و ئامانجەکان پاشەکەوت کران" : "Plan targets saved");
+            }
           }}
         />
 
@@ -1581,7 +1914,36 @@ export default function App() {
                 tier: "pro",
                 freeProUntilIso,
               }));
+              triggerCelebration(
+                "pro",
+                language === "ku" ? "٧ ڕۆژ خەڵات" : language === "ar" ? "7 أيام هدية" : "7-DAY REWARD"
+              );
             }
+          }}
+        />
+
+        <SubscriptionCelebrationModal
+          open={celebration.open}
+          plan={celebration.plan}
+          userName={profile.name}
+          durationLabel={celebration.durationLabel}
+          language={language}
+          onClose={() => setCelebration((prev) => ({ ...prev, open: false }))}
+        />
+
+        <AdminPinGateModal
+          open={adminPinOpen && isAdmin}
+          language={language}
+          userEmail={profile.email}
+          onUnlocked={() => {
+            setAdminPinUnlocked(true);
+            setAdminPinOpen(false);
+            setActiveTab("admin");
+            showToast(language === "ku" ? "پانێڵی ئادمین کرایەوە" : "Admin unlocked");
+          }}
+          onCancel={() => {
+            setAdminPinOpen(false);
+            if (activeTab === "admin") setActiveTab("dashboard");
           }}
         />
 

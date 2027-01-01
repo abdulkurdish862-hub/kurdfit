@@ -17,7 +17,7 @@ interface TenQuestionOnboardingModalProps {
   language: AppLanguage;
   profile: UserProfile;
   onClose: () => void;
-  onComplete: (patch: Partial<UserProfile>) => void;
+  onComplete: (patch: Partial<UserProfile>, focusTrack?: "keto_gym" | "goggins" | "both") => void;
 }
 
 export function TenQuestionOnboardingModal({
@@ -43,6 +43,7 @@ export function TenQuestionOnboardingModal({
     fastingSchedule: profile.fastingSchedule || "16_8",
     dietStyle: profile.dietStyle || "keto",
     trainingDaysPerWeek: profile.trainingDaysPerWeek || 4,
+    focusTrack: "both",
   });
 
   if (!open) return null;
@@ -255,8 +256,8 @@ export function TenQuestionOnboardingModal({
       ),
     },
     {
-      titleKu: "١٠. چەند ڕۆژ لە هەفتەیەکدا ڕاهێنان دەکەیت؟",
-      titleEn: "10. Gym workouts per week?",
+      titleKu: "١٠. چەند ڕۆژ ڕاهێنان دەکەیت و کام بەشەت دەوێت؟",
+      titleEn: "10. Weekly days & choose your track",
       body: (
         <div className="space-y-4">
           <div className="grid grid-cols-7 gap-1.5">
@@ -265,9 +266,11 @@ export function TenQuestionOnboardingModal({
                 key={d}
                 type="button"
                 onClick={() => setAnswers((a) => ({ ...a, trainingDaysPerWeek: d }))}
-                className={`h-12 rounded-xl text-sm font-extrabold tabular-nums cursor-pointer ${
+                className={`h-11 rounded-xl text-sm font-extrabold tabular-nums cursor-pointer ${
                   answers.trainingDaysPerWeek === d
-                    ? "bg-[#6CE52B] text-[#0B0D0C]"
+                    ? answers.focusTrack === "goggins"
+                      ? "bg-red-600 text-white"
+                      : "bg-[#6CE52B] text-[#0B0D0C]"
                     : "bg-[#F4F6F4] text-[#0B0D0C]"
                 }`}
               >
@@ -275,6 +278,50 @@ export function TenQuestionOnboardingModal({
               </button>
             ))}
           </div>
+
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-bold text-[#0B0D0C]/70">
+              {isKu ? "کام ئەزموونەت دەوێت؟ (لە هەردووکیان ٧ ڕۆژ بێبەرامبەر هەیە)" : "Pick your primary track (7-day free trial in each)"}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  {
+                    id: "keto_gym",
+                    ku: "کیتۆ و جیم",
+                    en: "Keto & Gym",
+                    activeClass: "bg-[#0B0D0C] text-[#6CE52B] border-[#6CE52B]",
+                  },
+                  {
+                    id: "goggins",
+                    ku: "گۆگێنس (ڕەش)",
+                    en: "Goggins OS",
+                    activeClass: "bg-[#000000] text-red-400 border-red-500",
+                  },
+                  {
+                    id: "both",
+                    ku: "هەردووکیان",
+                    en: "Both Tracks",
+                    activeClass: "bg-[#0B0D0C] text-white border-[#6CE52B]",
+                  },
+                ] as const
+              ).map((tr) => (
+                <button
+                  key={tr.id}
+                  type="button"
+                  onClick={() => setAnswers((a) => ({ ...a, focusTrack: tr.id }))}
+                  className={`rounded-xl border-2 px-2 py-3 text-xs font-black transition cursor-pointer ${
+                    answers.focusTrack === tr.id
+                      ? tr.activeClass
+                      : "bg-[#F4F6F4] text-[#0B0D0C] border-transparent hover:border-black/20"
+                  }`}
+                >
+                  {isKu ? tr.ku : tr.en}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="rounded-2xl bg-[#0B0D0C] p-4 text-white grid grid-cols-4 gap-2 text-center tabular-nums">
             <div>
               <p className="text-[10px] text-white/55">{isKu ? "کالۆری" : "kcal"}</p>
@@ -380,7 +427,7 @@ export function TenQuestionOnboardingModal({
             <button
               type="button"
               onClick={() => {
-                onComplete(preview);
+                onComplete(preview, answers.focusTrack);
                 onClose();
               }}
               className="liquid-glass-lime inline-flex items-center gap-1.5 rounded-full px-6 py-3 text-xs font-extrabold text-[#0B0D0C] cursor-pointer"

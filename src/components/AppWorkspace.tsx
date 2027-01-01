@@ -1,10 +1,10 @@
+import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard,
   Bot,
   Utensils,
   Dumbbell,
-  Flame,
   Timer,
   BarChart3,
   Grid2x2,
@@ -15,7 +15,6 @@ import {
   Trash2,
   Eye,
   SlidersHorizontal,
-  ScanEye,
   Info,
   ShieldCheck,
   Gift,
@@ -23,8 +22,14 @@ import {
   Bell,
   User,
   FileImage,
+  Skull,
+  Menu,
+  X,
+  Clock,
+  History,
 } from "lucide-react";
 import { calculateLevelFromXp } from "../utils/ketoMath";
+import { formatCountdownToMidnight } from "../utils/dailyRollover";
 import { TIER_THEMES } from "../utils/tierThemes";
 import { isAdminEmail } from "../utils/authSecurity";
 import { t, type DictKey } from "../utils/i18n";
@@ -34,13 +39,12 @@ import type {
   AppLanguage,
   AppNotificationItem,
   BrandingConfig,
-  FearEntry,
+  DailyLogEntry,
   FoodItem,
-  GogginsCookie,
-  GogginsPackageConfig,
   HelpTicket,
   KurdishDialect,
   MealEntry,
+  MembershipPackageConfig,
   NavTab,
   PaymentMethodConfig,
   PaymentRequestRecord,
@@ -52,10 +56,10 @@ import type {
 } from "../types/kurdFit";
 import { AiTitanView } from "./AiTitanView";
 import { FoodDatabaseView } from "./FoodDatabaseView";
+import { WorkoutHubView } from "./WorkoutHubView";
 import { GogginsGymView } from "./GogginsGymView";
 import { FastingAnalyticsView } from "./FastingAnalyticsView";
 import { FeaturesCommunityVipView } from "./FeaturesCommunityVipView";
-import { CameraWorkoutTrackerView } from "./CameraWorkoutTrackerView";
 import { AboutKurdFitSection } from "./AboutKurdFitSection";
 import { AdminPanelView } from "./AdminPanelView";
 import { HelpCenterView } from "./HelpCenterView";
@@ -86,6 +90,9 @@ interface AppWorkspaceProps {
   branding?: BrandingConfig;
   profile: UserProfile;
   meals: MealEntry[];
+  dailyLogs?: DailyLogEntry[];
+  activeDateKey?: string;
+  liveAdminReady?: boolean;
   totalCalories: number;
   totalProteinG: number;
   totalFatG: number;
@@ -94,22 +101,18 @@ interface AppWorkspaceProps {
   sleepHours: number;
   ketoneMmol: number;
   glucoseMgDl: number;
-  cookies: GogginsCookie[];
-  fears: FearEntry[];
-  penaltyPushups: number;
-  gogginsUnlocked?: boolean;
   socialLinks: SocialLinkItem[];
   projects: ProjectLinkItem[];
   promoBanner: PromoBannerConfig;
   notifications: AppNotificationItem[];
-  packages?: GogginsPackageConfig[];
+  packages?: MembershipPackageConfig[];
   paymentMethods?: PaymentMethodConfig[];
   paymentRequests?: PaymentRequestRecord[];
   helpTickets?: HelpTicket[];
   unreadNotificationsCount: number;
   onOpenNotifications: () => void;
   onSaveBranding?: (next: BrandingConfig) => void;
-  onSavePackages?: (next: GogginsPackageConfig[]) => void;
+  onSavePackages?: (next: MembershipPackageConfig[]) => void;
   onSavePaymentMethods?: (next: PaymentMethodConfig[]) => void;
   onDecisionPaymentRequest?: (
     reqId: string,
@@ -133,15 +136,13 @@ interface AppWorkspaceProps {
   onLogMeal: (meal: Omit<MealEntry, "id" | "timestamp">) => void;
   onDeleteMeal: (id: string) => void;
   onApplyAiAction: (action: AiActionProposal) => void;
-  onAddCookie: (title: string) => void;
-  onDeleteCookie: (id: string) => void;
-  onAddFear: (fear: string, counterAction: string) => void;
-  onToggleFear: (id: string) => void;
-  onUpdatePenaltyPushups: (delta: number) => void;
   onCompleteWorkout: () => void;
+  onSaveWalkSession?: (summary: { distanceKm: number; calories: number; steps: number; durationMin: number }) => void;
   onUpdateBioMetrics: (glucose: number, ketones: number) => void;
   onToggleRamadan: () => void;
   onTogglePro: () => void;
+  onAwardXp?: (xp: number, message: string) => void;
+  onLockAdminPin?: () => void;
 }
 
 const BASE_NAV_ITEMS: Array<{
@@ -151,11 +152,9 @@ const BASE_NAV_ITEMS: Array<{
 }> = [
   { id: "dashboard", key: "nav_dashboard", Icon: LayoutDashboard },
   { id: "ai", key: "nav_ai", Icon: Bot },
-  { id: "camera_tracker", key: "nav_camera", Icon: ScanEye },
+  { id: "workout", key: "nav_workout", Icon: Dumbbell },
   { id: "foods", key: "nav_foods", Icon: Utensils },
   { id: "fasting_gym", key: "nav_fasting", Icon: Timer },
-  { id: "gym_guide", key: "nav_gym_guide", Icon: Dumbbell },
-  { id: "goggins", key: "nav_goggins", Icon: Flame },
   { id: "planner", key: "nav_planner", Icon: Calendar },
   { id: "analytics", key: "nav_analytics", Icon: BarChart3 },
   { id: "features_100", key: "nav_tools", Icon: Grid2x2 },
@@ -165,8 +164,10 @@ const BASE_NAV_ITEMS: Array<{
 ];
 
 export function AppWorkspace(props: AppWorkspaceProps) {
-  const { activeTab, language, dialect, tier, profile, meals } = props;
+  const { activeTab, language, dialect, tier, profile, meals, dailyLogs = [] } = props;
   const audio = useGlobalAudio();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [resetCountdown, setResetCountdown] = useState(() => formatCountdownToMidnight());
   const isKu = language === "ku";
   const isAr = language === "ar";
   const theme = TIER_THEMES[tier];
@@ -175,6 +176,25 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   // Strict: Free users MUST NOT see or switch theme tiers (STD / PRO / VIP)
   const canSwitchTier = profile.isPro || canSeeAdmin;
   const branding = props.branding || DEFAULT_BRANDING;
+
+  useEffect(() => {
+    const id = window.setInterval(() => setResetCountdown(formatCountdownToMidnight()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileMenuOpen]);
+
+  const selectTabAndClose = (tab: NavTab) => {
+    setMobileMenuOpen(false);
+    props.onSelectTab(tab);
+  };
 
   const navItems = canSeeAdmin
     ? [
@@ -221,15 +241,45 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           onApplyAction={props.onApplyAiAction}
           onLogMeal={props.onLogMeal}
           onNavigateTab={props.onSelectTab}
+          isAdmin={canSeeAdmin}
         />
       );
     }
 
-    if (activeTab === "camera_tracker") {
+    if (activeTab === "workout") {
       return (
-        <CameraWorkoutTrackerView
+        <WorkoutHubView
           language={language}
-          onLogCompletedSession={() => props.onCompleteWorkout()}
+          dialect={dialect}
+          tier={tier}
+          profile={profile}
+          onLogCameraSession={() => props.onCompleteWorkout()}
+          onSaveWalkSession={(summary) => {
+            if (props.onSaveWalkSession) props.onSaveWalkSession(summary);
+            else props.onCompleteWorkout();
+          }}
+          onCompleteGymWorkout={props.onCompleteWorkout}
+        />
+      );
+    }
+
+    if (activeTab === "goggins") {
+      return (
+        <GogginsGymView
+          language={language}
+          dialect={dialect}
+          profile={profile}
+          onAwardXp={(xp, message) => {
+            if (props.onAwardXp) props.onAwardXp(xp, message);
+            else props.onCompleteWorkout();
+          }}
+          onSaveWalkSession={(summary) => {
+            if (props.onSaveWalkSession) props.onSaveWalkSession(summary);
+            else props.onCompleteWorkout();
+          }}
+          onClaimGogginsTrial={props.onClaimGogginsTrial}
+          onClaimLiteTrial={props.onClaimLiteTrial}
+          onNavigateTab={props.onSelectTab}
         />
       );
     }
@@ -240,32 +290,6 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           language={language}
           dialect={dialect}
           onLogFood={(food, slot) => props.onLogFood(food, slot)}
-        />
-      );
-    }
-
-    if (activeTab === "goggins" || activeTab === "gym_guide") {
-      return (
-        <GogginsGymView
-          mode={activeTab}
-          language={language}
-          dialect={dialect}
-          userAge={profile.age}
-          streakDays={profile.streakDays}
-          cookies={props.cookies}
-          fears={props.fears}
-          penaltyPushups={props.penaltyPushups}
-          onAddCookie={props.onAddCookie}
-          onDeleteCookie={props.onDeleteCookie}
-          onAddFear={props.onAddFear}
-          onToggleFear={props.onToggleFear}
-          onUpdatePenaltyPushups={props.onUpdatePenaltyPushups}
-          onCompleteWorkout={props.onCompleteWorkout}
-          onOpenCamera={() => props.onSelectTab("camera_tracker")}
-          gogginsUnlocked={props.gogginsUnlocked ?? canSeeAdmin}
-          gogginsTrialUsed={Boolean(profile.gogginsTrialUsed)}
-          onClaimGogginsTrial={props.onClaimGogginsTrial}
-          onOpenVip={() => props.onSelectTab("vip")}
         />
       );
     }
@@ -312,6 +336,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         <AdminPanelView
           language={language}
           userEmail={profile.email}
+          liveAdminReady={props.liveAdminReady}
           branding={branding}
           socialLinks={props.socialLinks}
           projects={props.projects}
@@ -330,6 +355,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           onSavePromoBanner={props.onSavePromoBanner}
           onBroadcastNotification={props.onBroadcastNotification}
           onNavigateTab={props.onSelectTab}
+          onLockAdminPin={props.onLockAdminPin}
         />
       );
     }
@@ -700,6 +726,133 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             </ul>
           )}
         </div>
+
+        {/* Saved Daily History Table (24-Hour Rollover Archive) */}
+        <div className={`relative overflow-hidden p-5 sm:p-6 space-y-4 ${theme.cardRadius} ${theme.cardClass}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                style={{ backgroundColor: `${theme.accentHex}22`, color: theme.accentHex }}
+              >
+                <History className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display-kf text-base sm:text-lg font-extrabold">
+                  {isAr ? "سجل الأيام المحفوظة (كل 24 ساعة)" : isKu ? "خشتەی مێژووی ڕۆژەکان (ڕیسێتی ٢٤ کاتژمێر)" : "Daily History Log (24h Auto-Reset)"}
+                </h3>
+                <p className={`text-[11px] ${theme.textMuted}`}>
+                  {isAr
+                    ? "يتم تصفير عدادات اليوم تلقائياً عند منتصف الليل وحفظ التفاصيل هنا."
+                    : isKu
+                      ? "هەموو ٢٤ کاتژمێر جارێک کالۆری و ماکرۆ سفر دەبنەوە و وردەکارییەکان لێرە پاشەکەوت دەبن."
+                      : "Today's counters automatically reset at midnight and archive permanently below."}
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-black/10 dark:bg-white/10 px-3 py-1.5 text-[11px] font-bold tabular-nums">
+              <Clock className="h-3.5 w-3.5" style={{ color: theme.accentHex }} />
+              <span dir="ltr">
+                {props.activeDateKey ? `${props.activeDateKey} · ` : ""}
+                {isKu ? `ڕیسێت: ${resetCountdown}` : `Reset: ${resetCountdown}`}
+              </span>
+            </div>
+          </div>
+
+          {/* Live Today Preview Row + Saved Days */}
+          <div className="overflow-x-auto -mx-2 px-2">
+            <table className="w-full min-w-[640px] text-xs tabular-nums border-collapse">
+              <thead>
+                <tr className={`border-b border-current/15 ${theme.textMuted}`}>
+                  <th className="py-2.5 pe-3 text-start font-bold">{isAr ? "التاريخ" : isKu ? "بەروار" : "Date"}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? "السعرات" : isKu ? "کالۆری / ئامانج" : "Calories / Goal"}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? "المتبقي" : isKu ? "ماوە / زیاد" : "Left / Over"}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? "الكارب" : isKu ? "کاڕب (Net)" : "Net Carbs"}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? "بروتين / دهون" : isKu ? "پڕۆتین / چەوری" : "Protein / Fat"}</th>
+                  <th className="py-2.5 px-3 text-start font-bold">{isAr ? "الماء" : isKu ? "ئاو" : "Water"}</th>
+                  <th className="py-2.5 ps-3 text-start font-bold">{isAr ? "الوجبات" : isKu ? "ژەمەکان" : "Meals"}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-current/10">
+                <tr className={theme.isDark ? "bg-white/5" : "bg-[#6CE52B]/10"}>
+                  <td className="py-3 pe-3 font-extrabold whitespace-nowrap">
+                    <span dir="ltr">{props.activeDateKey || "Today"}</span>{" "}
+                    <span className="ms-1 rounded-full px-2 py-0.5 text-[10px] font-black bg-[#6CE52B] text-[#0B0D0C]">
+                      {isAr ? "اليوم" : isKu ? "ئەمڕۆ" : "TODAY"}
+                    </span>
+                  </td>
+                  <td className="py-3 px-3 font-bold" dir="ltr">
+                    {props.totalCalories} / {profile.dailyCalorieGoal} kcal
+                  </td>
+                  <td className="py-3 px-3 font-extrabold" dir="ltr">
+                    {profile.dailyCalorieGoal - props.totalCalories >= 0 ? (
+                      <span className="text-[#389E0D]">
+                        +{profile.dailyCalorieGoal - props.totalCalories} {isKu ? "ماوە" : "left"}
+                      </span>
+                    ) : (
+                      <span className="text-rose-500">
+                        {profile.dailyCalorieGoal - props.totalCalories} {isKu ? "زیاد" : "over"}
+                      </span>
+                    )}
+                  </td>
+                  <td className={`py-3 px-3 font-bold ${props.totalNetCarbsG <= profile.dailyNetCarbLimitG ? "text-[#389E0D]" : "text-rose-500"}`} dir="ltr">
+                    {props.totalNetCarbsG}g / {profile.dailyNetCarbLimitG}g
+                  </td>
+                  <td className="py-3 px-3" dir="ltr">
+                    {props.totalProteinG}g P · {props.totalFatG}g F
+                  </td>
+                  <td className="py-3 px-3 font-bold text-sky-500" dir="ltr">
+                    {props.waterMl} ml
+                  </td>
+                  <td className="py-3 ps-3 font-bold">{meals.length}</td>
+                </tr>
+
+                {dailyLogs.map((log) => (
+                  <tr key={log.dateKey} className="hover:bg-current/5 transition-colors">
+                    <td className="py-3 pe-3 font-bold whitespace-nowrap" dir="ltr">
+                      {log.dateKey}
+                    </td>
+                    <td className="py-3 px-3 font-bold" dir="ltr">
+                      {log.caloriesEaten} / {log.calorieGoal} kcal
+                    </td>
+                    <td className="py-3 px-3 font-bold" dir="ltr">
+                      {log.caloriesRemaining >= 0 ? (
+                        <span className="text-[#389E0D]">+{log.caloriesRemaining}</span>
+                      ) : (
+                        <span className="text-rose-500">{log.caloriesRemaining}</span>
+                      )}
+                    </td>
+                    <td className={`py-3 px-3 font-bold ${log.netCarbsG <= log.netCarbLimitG ? "text-[#389E0D]" : "text-rose-500"}`} dir="ltr">
+                      {log.netCarbsG}g / {log.netCarbLimitG}g
+                    </td>
+                    <td className="py-3 px-3" dir="ltr">
+                      {log.proteinG}g P · {log.fatG}g F
+                    </td>
+                    <td className="py-3 px-3 text-sky-500 font-bold" dir="ltr">
+                      {log.waterMl} ml
+                    </td>
+                    <td className="py-3 ps-3 max-w-[200px]">
+                      <span className="font-bold">{log.mealsCount}</span>
+                      {log.mealsSummary ? (
+                        <p className={`text-[10px] truncate ${theme.textMuted}`}>{log.mealsSummary}</p>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {dailyLogs.length === 0 && (
+            <p className={`text-xs ${theme.textMuted}`}>
+              {isAr
+                ? "لا توجد أيام مؤرشفة بعد. بعد مرور 24 ساعة سيتم حفظ بيانات اليوم هنا تلقائياً."
+                : isKu
+                  ? "هێشتا هیچ ڕۆژێکی ڕابردوو پاشەکەوت نەکراوە. دوای تەواوبوونی ٢٤ کاتژمێر، داتای ئەمڕۆ بە خۆکارانە لێرە دەمێنێتەوە و ئەژمێرەکە سفر دەبێتەوە."
+                  : "No archived days yet. At midnight, today's totals will automatically save here and reset to zero."}
+            </p>
+          )}
+        </div>
       </div>
     );
   };
@@ -711,9 +864,14 @@ export function AppWorkspace(props: AppWorkspaceProps) {
   ];
 
   const activeNavObj = navItems.find((n) => n.id === activeTab);
+  const isGogginsActive = activeTab === "goggins";
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors duration-300 ${theme.pageBg}`}>
+    <div
+      className={`min-h-screen w-full max-w-full overflow-x-hidden flex flex-col transition-colors duration-300 ${
+        isGogginsActive ? "bg-[#000000] text-white" : theme.pageBg
+      }`}
+    >
       <PromoCountdownBanner
         config={props.promoBanner}
         language={language}
@@ -757,6 +915,34 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 ))}
               </div>
             )}
+
+            {/* STANDALONE LARGE JET-BLACK GOGGINS TAB */}
+            <button
+              type="button"
+              onClick={() => props.onSelectTab("goggins")}
+              className={`group flex w-full items-center justify-between gap-2 rounded-2xl bg-[#000000] px-4 py-3.5 text-white border transition-all cursor-pointer ${
+                isGogginsActive
+                  ? "border-red-500 shadow-[0_0_24px_rgba(220,38,38,0.4)] scale-[1.01]"
+                  : "border-white/20 hover:border-red-500/70"
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white">
+                  <Skull className="h-4.5 w-4.5" />
+                </span>
+                <span className="text-start leading-tight min-w-0">
+                  <span className="block text-sm font-black tracking-wide truncate">
+                    GOGGINS
+                  </span>
+                  <span className="block text-[10px] font-bold text-red-400 truncate">
+                    {isAr ? "لا أعذار" : isKu ? "هیچ بەهانەیەک نییە" : "STAY HARD"}
+                  </span>
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full bg-red-600/20 px-2 py-0.5 font-mono text-[9px] font-black text-red-400">
+                BLK
+              </span>
+            </button>
 
             <nav aria-label="Workspace navigation" className="space-y-0.5">
               {navItems.map((item) => {
@@ -836,51 +1022,29 @@ export function AppWorkspace(props: AppWorkspaceProps) {
 
         {/* Main Content */}
         <div className="flex-1 flex flex-col min-w-0">
-          {/* Top Compact Bar */}
-          <header className={`sticky top-0 z-30 flex items-center justify-between gap-2 backdrop-blur-xl border-b px-4 sm:px-8 h-16 ${theme.headerBg}`}>
-            <div className="flex items-center gap-3 min-w-0">
+          {/* Top Compact Bar — Clean & Non-Crowded on Mobile with Visible Logout + Menu Drawer */}
+          <header className={`sticky top-0 z-30 flex items-center justify-between gap-2 backdrop-blur-xl border-b px-3 sm:px-6 lg:px-8 h-16 max-w-full ${
+            isGogginsActive ? "bg-black/95 border-red-600/30 text-white" : theme.headerBg
+          }`}>
+            <div className="flex items-center gap-2 min-w-0 shrink">
               <button
                 type="button"
                 onClick={() => props.onSelectTab("dashboard")}
-                className="lg:hidden cursor-pointer"
+                className="lg:hidden cursor-pointer truncate min-w-0"
               >
-                <BrandWordmark branding={branding} language={language} className="text-base" />
+                <BrandWordmark branding={branding} language={language} className="text-sm sm:text-base" />
               </button>
-              <h1 className="hidden sm:block font-display-kf text-base sm:text-lg font-extrabold truncate">
-                {activeNavObj ? labelOf(activeNavObj) : ""}
+              <h1 className="hidden lg:block font-display-kf text-lg font-extrabold truncate">
+                {isGogginsActive ? "GOGGINS · STAY HARD" : activeNavObj ? labelOf(activeNavObj) : ""}
               </h1>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Compact mobile tier switcher ONLY for Pro/VIP/Admin */}
-              {canSwitchTier && (
-                <div className="flex lg:hidden items-center gap-0.5 rounded-full bg-black/10 p-0.5">
-                  {tierOptions.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => props.onChangeTier(t.id)}
-                      className={`rounded-full px-2 py-1 text-[10px] font-extrabold cursor-pointer ${
-                        tier === t.id
-                          ? t.id === "vip"
-                            ? "bg-[#F5C451] text-[#1A0E04]"
-                            : t.id === "pro"
-                              ? "bg-cyan-400 text-[#051019]"
-                              : "bg-[#6CE52B] text-[#0B0D0C]"
-                          : "opacity-65"
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={props.onOpenNotifications}
                 aria-label={isAr ? "الإشعارات" : isKu ? "ئاگادارکردنەوەکان" : "Notifications"}
-                className="relative inline-flex items-center justify-center rounded-full bg-black/10 p-2 hover:opacity-80 transition cursor-pointer"
+                className="relative inline-flex items-center justify-center rounded-full bg-black/10 p-2 hover:opacity-80 transition cursor-pointer shrink-0"
               >
                 <Bell className="h-4 w-4" />
                 {props.unreadNotificationsCount > 0 && (
@@ -890,76 +1054,81 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 )}
               </button>
 
-              {props.onOpenProfile && (
-                <button
-                  type="button"
-                  onClick={props.onOpenProfile}
-                  aria-label={isAr ? "تعديل الملف" : isKu ? "دەستکاریی پڕۆفایل" : "Edit profile"}
-                  className="inline-flex lg:hidden items-center justify-center rounded-full bg-black/10 p-1.5 cursor-pointer"
-                >
-                  {profile.avatarDataUrl ? (
-                    <img
-                      src={profile.avatarDataUrl}
-                      alt={profile.name}
-                      className="h-5 w-5 rounded-full object-cover"
-                    />
-                  ) : (
-                    <User className="h-4 w-4" />
-                  )}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={props.onOpenAccessibility}
-                aria-label={isKu ? "دەستگەیشتن" : "Accessibility"}
-                className="inline-flex items-center justify-center rounded-full bg-black/10 p-2 cursor-pointer lg:hidden"
-              >
-                <Eye className="h-4 w-4" />
-              </button>
-
               {!profile.onboardingComplete && (
                 <button
                   type="button"
                   onClick={props.onOpenOnboarding}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-black/10 px-3 py-2 text-xs font-bold hover:opacity-80 transition cursor-pointer"
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-black/10 px-3 py-2 text-xs font-bold hover:opacity-80 transition cursor-pointer shrink-0"
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">
-                    {t(language, dialect, "setup_10q")}
-                  </span>
+                  <span>{t(language, dialect, "setup_10q")}</span>
                 </button>
               )}
 
-              <select
-                aria-label="Language"
-                value={currentLangValue}
-                onChange={(e) => handleLangSelect(e.target.value)}
-                className="lg:hidden rounded-full bg-black/10 px-2 py-1.5 text-[11px] font-bold cursor-pointer"
+              {/* VISIBLE Mobile Logout Button */}
+              <button
+                type="button"
+                onClick={props.onLogout}
+                aria-label={isAr ? "تسجيل الخروج" : isKu ? "چوونە دەرەوە" : "Sign out"}
+                className="inline-flex lg:hidden items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/35 px-2.5 sm:px-3 py-1.5 text-[11px] font-extrabold text-rose-500 hover:bg-rose-500/25 transition cursor-pointer shrink-0"
               >
-                <option value="ku-sorani">سۆرانی</option>
-                <option value="ku-badini">بادینی</option>
-                <option value="ar">عربي</option>
-                <option value="en">EN</option>
-              </select>
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden xs:inline sm:inline">
+                  {isAr ? "خروج" : isKu ? "دەرچوون" : "Logout"}
+                </span>
+              </button>
+
+              {/* Mobile Menu Drawer Trigger (reveals ALL tabs without clipping) */}
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label={isAr ? "فتح القائمة" : isKu ? "کردنەوەی هەموو تابەکان" : "Open all tabs menu"}
+                className={`inline-flex lg:hidden items-center justify-center rounded-full p-2 cursor-pointer shrink-0 ${
+                  isGogginsActive
+                    ? "bg-red-600/20 text-red-400 border border-red-500/40"
+                    : "bg-black/10 hover:opacity-80"
+                }`}
+              >
+                <Menu className="h-4.5 w-4.5" />
+              </button>
             </div>
           </header>
 
           {/* Persistent Background Audio Mini Bar (hidden when no track loaded) */}
           <GlobalMiniAudioBar language={language} />
 
-          {/* Scrollable horizontal tabs on mobile */}
+          {/* Mobile Quick Tab Strip (compact + All Tabs pill so nothing ever disappears) */}
           <nav
             aria-label="Mobile workspace tabs"
-            className={`lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar px-4 py-2.5 border-b ${theme.borderSubtle} ${theme.headerBg}`}
+            className={`lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full px-3 py-2 border-b ${theme.borderSubtle} ${
+              isGogginsActive ? "bg-black text-white" : theme.headerBg
+            }`}
           >
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full bg-black/10 dark:bg-white/10 border border-current/15 px-3 py-1.5 text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Menu className="h-3 w-3" />
+              <span>{isAr ? "الكل" : isKu ? "هەموو تابەکان" : "All Tabs"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => props.onSelectTab("goggins")}
+              className={`inline-flex items-center gap-1.5 rounded-full bg-[#000000] border px-3.5 py-1.5 text-[11px] font-black text-white whitespace-nowrap shrink-0 cursor-pointer ${
+                isGogginsActive ? "border-red-500 shadow-[0_0_16px_rgba(220,38,38,0.45)]" : "border-white/25"
+              }`}
+            >
+              <Skull className="h-3 w-3 text-red-500" />
+              <span>GOGGINS</span>
+            </button>
             {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => props.onSelectTab(item.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === item.id ? theme.activeNavClass : "bg-black/10 opacity-75"
+                className={`rounded-full px-3 py-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === item.id ? theme.activeNavClass : "bg-black/10 opacity-80"
                 }`}
               >
                 {labelOf(item)}
@@ -967,7 +1136,206 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             ))}
           </nav>
 
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-6xl w-full mx-auto">
+          {/* Mobile Slide-Over Navigation Drawer — Shows ALL tabs, Profile, Settings, Language, & Logout */}
+          <AnimatePresence>
+            {mobileMenuOpen && (
+              <>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm lg:hidden"
+                />
+                <motion.div
+                  initial={{ x: language === "en" ? "100%" : "-100%" }}
+                  animate={{ x: 0 }}
+                  exit={{ x: language === "en" ? "100%" : "-100%" }}
+                  transition={{ type: "spring", stiffness: 320, damping: 32 }}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Mobile navigation menu"
+                  className={`fixed inset-y-0 ${
+                    language === "en" ? "right-0 border-s" : "left-0 border-e"
+                  } z-50 w-[86vw] max-w-[330px] flex flex-col justify-between p-4 lg:hidden ${
+                    isGogginsActive
+                      ? "bg-[#050505] text-white border-red-600/40"
+                      : `${theme.sidebarBg} shadow-2xl`
+                  }`}
+                >
+                  {/* Drawer Header */}
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-current/10">
+                    <BrandWordmark branding={branding} language={language} className="text-base" />
+                    <button
+                      type="button"
+                      onClick={() => setMobileMenuOpen(false)}
+                      aria-label={isKu ? "داخستن" : "Close"}
+                      className="rounded-full bg-black/10 dark:bg-white/10 p-2 cursor-pointer"
+                    >
+                      <X className="h-4.5 w-4.5" />
+                    </button>
+                  </div>
+
+                  {/* Scrollable Drawer Body */}
+                  <div className="flex-1 overflow-y-auto py-3 space-y-3">
+                    {/* Profile Card */}
+                    {props.onOpenProfile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          props.onOpenProfile?.();
+                        }}
+                        className="w-full flex items-center gap-3 rounded-2xl bg-black/10 dark:bg-white/10 p-3 text-start cursor-pointer"
+                      >
+                        {profile.avatarDataUrl ? (
+                          <img
+                            src={profile.avatarDataUrl}
+                            alt={profile.name}
+                            className="h-10 w-10 rounded-full object-cover shrink-0 border border-[#6CE52B]/60"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#6CE52B]/20 text-[#389E0D] font-bold">
+                            {profile.name.slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-extrabold truncate">{profile.name}</p>
+                          <p className="text-[11px] opacity-65 truncate" dir="ltr">{profile.email}</p>
+                        </div>
+                        <User className="h-4 w-4 opacity-60 shrink-0" />
+                      </button>
+                    )}
+
+                    {/* Standalone GOGGINS Button */}
+                    <button
+                      type="button"
+                      onClick={() => selectTabAndClose("goggins")}
+                      className={`w-full flex items-center justify-between rounded-2xl bg-[#000000] border px-4 py-3 text-xs font-black text-white cursor-pointer ${
+                        isGogginsActive
+                          ? "border-red-500 shadow-[0_0_20px_rgba(220,38,38,0.45)]"
+                          : "border-red-500/40"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Skull className="h-4 w-4 text-red-500" />
+                        <span>GOGGINS · STAY HARD</span>
+                      </span>
+                      <span className="rounded-full bg-red-600 px-2 py-0.5 text-[9px]">OS</span>
+                    </button>
+
+                    {/* ALL Workspace Tabs (guaranteed visible) */}
+                    <div className="space-y-1">
+                      {navItems.map(({ id, key, Icon }) => {
+                        const active = activeTab === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => selectTabAndClose(id)}
+                            className={`w-full flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold transition cursor-pointer ${
+                              active ? theme.activeNavClass : "hover:bg-black/10 dark:hover:bg-white/10 opacity-85"
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span className="truncate">{labelOf({ key })}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Tier Switcher ONLY for Pro/VIP/Admin */}
+                    {canSwitchTier && (
+                      <div className="pt-2 border-t border-current/10 space-y-1.5">
+                        <p className="text-[10px] font-bold opacity-60 px-1">
+                          {isKu ? "ڕووکاری ئەپ" : "App Theme"}
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {tierOptions.map((tOpt) => (
+                            <button
+                              key={tOpt.id}
+                              type="button"
+                              onClick={() => props.onChangeTier(tOpt.id)}
+                              className={`rounded-xl py-2 text-xs font-extrabold cursor-pointer ${
+                                tier === tOpt.id
+                                  ? tOpt.id === "vip"
+                                    ? "bg-[#F5C451] text-[#1A0E04]"
+                                    : tOpt.id === "pro"
+                                      ? "bg-cyan-400 text-[#051019]"
+                                      : "bg-[#6CE52B] text-[#0B0D0C]"
+                                  : "bg-black/10 dark:bg-white/10 opacity-75"
+                              }`}
+                            >
+                              {tOpt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Language + Accessibility + 10Q */}
+                    <div className="pt-2 border-t border-current/10 space-y-2">
+                      <select
+                        aria-label="Language"
+                        value={currentLangValue}
+                        onChange={(e) => handleLangSelect(e.target.value)}
+                        className="w-full rounded-xl bg-black/10 dark:bg-white/10 px-3 py-2.5 text-xs font-bold cursor-pointer"
+                      >
+                        <option value="ku-sorani">کوردی — سۆرانی</option>
+                        <option value="ku-badini">کوردی — بادینی</option>
+                        <option value="ar">العربية</option>
+                        <option value="en">English</option>
+                      </select>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            props.onOpenAccessibility();
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-black/10 dark:bg-white/10 py-2.5 text-xs font-bold cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>{isKu ? "دەستگەیشتن" : "Display"}</span>
+                        </button>
+                        {!profile.onboardingComplete && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMobileMenuOpen(false);
+                              props.onOpenOnboarding();
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-black/10 dark:bg-white/10 py-2.5 text-xs font-bold cursor-pointer"
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            <span>{t(language, dialect, "setup_10q")}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sticky Prominent Logout Footer */}
+                  <div className="pt-3 border-t border-current/10">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        props.onLogout();
+                      }}
+                      className="w-full flex items-center justify-center gap-2 rounded-2xl bg-rose-600 text-white py-3 text-sm font-extrabold shadow-lg hover:bg-rose-700 transition cursor-pointer"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>{isAr ? "تسجيل الخروج" : isKu ? "چوونە دەرەوە (Logout)" : "Sign Out"}</span>
+                    </button>
+                  </div>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+
+          <main className="flex-1 min-w-0 w-full max-w-6xl mx-auto overflow-x-hidden p-3 sm:p-6 lg:p-8 pb-28 lg:pb-8">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -975,43 +1343,62 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.22, ease: "easeOut" }}
+                className="min-w-0 w-full"
               >
                 {renderMainContent()}
               </motion.div>
             </AnimatePresence>
           </main>
 
-          {/* Clean, Solid Mobile Bottom Navigation Bar */}
+          {/* Clean, Solid Mobile Bottom Navigation Bar (5 clear slots incl. GOGGINS & Menu/More) */}
           <nav
             aria-label="Quick bottom navigation"
-            className={`lg:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t px-2 py-2 backdrop-blur-2xl ${theme.headerBg}`}
+            className={`lg:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t px-1.5 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-2xl ${
+              isGogginsActive ? "bg-black/95 border-red-600/40 text-white" : theme.headerBg
+            }`}
           >
             {(
               [
-                { id: "dashboard", key: "mob_home" as DictKey, Icon: LayoutDashboard },
-                { id: "ai", key: "mob_doctor" as DictKey, Icon: Bot },
-                { id: "camera_tracker", key: "mob_cam" as DictKey, Icon: ScanEye },
-                { id: "foods", key: "mob_foods" as DictKey, Icon: Utensils },
-                { id: "goggins", key: "mob_goggins" as DictKey, Icon: Flame },
+                { id: "dashboard" as NavTab, label: t(language, dialect, "mob_home"), Icon: LayoutDashboard },
+                { id: "ai" as NavTab, label: t(language, dialect, "mob_doctor"), Icon: Bot },
+                { id: "goggins" as NavTab, label: "GOGGINS", Icon: Skull },
+                { id: "foods" as NavTab, label: t(language, dialect, "mob_foods"), Icon: Utensils },
               ] as const
             ).map((item) => {
-              const { id, Icon } = item;
+              const { id, Icon, label } = item;
               const active = activeTab === id;
+              const isGog = id === "goggins";
               return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => props.onSelectTab(id)}
                   className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition cursor-pointer ${
-                    active ? "opacity-100" : "opacity-60"
+                    isGog
+                      ? active
+                        ? "bg-red-600 text-white"
+                        : "bg-black text-red-400 border border-red-500/35"
+                      : active
+                        ? "opacity-100"
+                        : "opacity-65"
                   }`}
-                  style={active ? { color: theme.accentHex } : undefined}
+                  style={!isGog && active ? { color: theme.accentHex } : undefined}
                 >
-                  <Icon className="h-4.5 w-4.5" />
-                  <span>{labelOf(item)}</span>
+                  <Icon className="h-4 w-4" />
+                  <span className="truncate max-w-full px-0.5">{label}</span>
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold opacity-80 hover:opacity-100 transition cursor-pointer"
+            >
+              <Menu className="h-4 w-4" />
+              <span className="truncate max-w-full px-0.5">
+                {isAr ? "المزيد" : isKu ? "زیاتر" : "More"}
+              </span>
+            </button>
           </nav>
         </div>
       </div>

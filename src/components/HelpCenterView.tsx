@@ -2,7 +2,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, LifeBuoy, Send, ShieldAlert, Sparkles } from "lucide-react";
 import { CloudeeAvatar } from "./CloudeeAvatar";
-import { apiFetch } from "../utils/apiClient";
+import { ApiClientError, apiFetch, getLocalizedApiError, parseApiErrorResponse } from "../utils/apiClient";
 import type { AppLanguage, HelpTicket, UserProfile } from "../types/kurdFit";
 
 interface HelpCenterViewProps {
@@ -75,26 +75,26 @@ export function HelpCenterView({
           maxRetries: 1,
           body: JSON.stringify({
             message: message.trim(),
-            language: isAr ? "en" : language,
+            language,
             dialect: "sorani",
             mode: "coach",
           }),
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (typeof data.reply === "string" && data.reply.trim()) {
-            doctorReply = data.reply.trim();
-          }
+        if (!res.ok) {
+          throw await parseApiErrorResponse(res, language);
         }
-      } catch {
-        // Fallback below
+        const data = await res.json();
+        if (typeof data.reply === "string" && data.reply.trim()) {
+          doctorReply = data.reply.trim();
+        }
+      } catch (err: unknown) {
+        doctorReply =
+          err instanceof ApiClientError
+            ? err.userMessage
+            : getLocalizedApiError(language, "cors_or_network");
       }
       if (!doctorReply) {
-        doctorReply = isKu
-          ? "دکتۆر وەڵامی دایەوە: بۆ پرسیاری گشتی کیتۆ و خۆراک دەتوانیت لە بەشی خۆراک یان چاتی دکتۆر AI وردتر پرسیار بکەیت. ئەگەر پێویستیت بە ئادمینە، جۆری پرسیارەکەت بکە بە «پارەدان» یان «بەپەلە»."
-          : isAr
-            ? "دكتور أجاب: يمكنك طرح أسئلة الكيتو اليومية مباشرة في دردشة دكتور AI. إذا كنت بحاجة إلى المشرف، اختر فئة الدفع أو مشكلة عاجلة."
-            : "Doctor answered: For everyday keto and workout questions, chat directly in Doctor AI. If you need Admin assistance, select Billing or Urgent Issue.";
+        doctorReply = getLocalizedApiError(language, "server_error");
       }
     }
 

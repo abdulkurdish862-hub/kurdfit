@@ -98,7 +98,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     upAngle: 160.0,
     targetHoldMin: 75.0,
     targetHoldMax: 115.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
   pushup: {
     key: "pushup",
@@ -112,7 +112,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     upAngle: 155.0,
     targetHoldMin: 75.0,
     targetHoldMax: 115.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
   bicep_curl: {
     key: "bicep_curl",
@@ -127,7 +127,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     inverted: true,
     targetHoldMin: 75.0,
     targetHoldMax: 115.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
   shoulder_press: {
     key: "shoulder_press",
@@ -141,7 +141,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     upAngle: 160.0,
     targetHoldMin: 75.0,
     targetHoldMax: 115.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
   lunge: {
     key: "lunge",
@@ -155,7 +155,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     upAngle: 160.0,
     targetHoldMin: 75.0,
     targetHoldMax: 115.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
   jumping_jack: {
     key: "jumping_jack",
@@ -169,7 +169,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     upAngle: 145.0,
     targetHoldMin: 75.0,
     targetHoldMax: 115.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
   pullup: {
     key: "pullup",
@@ -184,7 +184,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     inverted: true,
     targetHoldMin: 75.0,
     targetHoldMax: 115.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
   plank: {
     key: "plank",
@@ -198,7 +198,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     upAngle: 180.0,
     targetHoldMin: 155.0,
     targetHoldMax: 180.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
   wall_sit: {
     key: "wall_sit",
@@ -212,7 +212,7 @@ export const EXERCISE_SPECS: Record<ExerciseKey, ExerciseSpec> = {
     upAngle: 110.0,
     targetHoldMin: 75.0,
     targetHoldMax: 115.0,
-    minVisibility: 0.6,
+    minVisibility: 0.38,
   },
 };
 
@@ -332,7 +332,7 @@ export function updateExerciseRuntime(
   landmarks?: PoseLandmark[]
 ): ExerciseRuntime {
   const nextWindow = [...state.angleWindow, rawAngle];
-  if (nextWindow.length > 5) nextWindow.shift();
+  if (nextWindow.length > 3) nextWindow.shift();
   const angle = nextWindow.reduce((s, v) => s + v, 0) / nextWindow.length;
 
   let reps = state.reps;
@@ -343,15 +343,15 @@ export function updateExerciseRuntime(
   if (spec.mode === "reps") {
     if (!spec.inverted) {
       if (angle > spec.upAngle) stage = "up";
-      if (angle < spec.downAngle && stage === "up") {
+      else if (angle < spec.downAngle && (stage === "up" || stage === null)) {
+        if (stage === "up") reps += 1;
         stage = "down";
-        reps += 1;
       }
     } else {
       if (angle > spec.downAngle) stage = "down";
-      if (angle < spec.upAngle && stage === "down") {
+      else if (angle < spec.upAngle && (stage === "down" || stage === null)) {
+        if (stage === "down") reps += 1;
         stage = "up";
-        reps += 1;
       }
     }
   } else {

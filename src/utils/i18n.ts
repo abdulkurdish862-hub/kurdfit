@@ -43,8 +43,8 @@ const DICT = {
   nav_camera: { sorani: "کامێرای وەرزش", badini: "کامێرا راھێنانێ", ar: "كاميرا التمرين", en: "Camera AI" },
   nav_foods: { sorani: "خۆراک", badini: "خارن", ar: "الأطعمة", en: "Foods" },
   nav_fasting: { sorani: "ڕۆژوو", badini: "رۆژی", ar: "الصيام", en: "Fasting" },
-  nav_gym_guide: { sorani: "فێرکاریی جیم", badini: "فێرکاریا جیمێ", ar: "دليل الجيم", en: "Gym Guide" },
-  nav_goggins: { sorani: "گۆگینز", badini: "گۆگینز", ar: "غوغينز", en: "Goggins" },
+  nav_workout: { sorani: "وەرزش", badini: "راھێنان", ar: "التمارين", en: "Workout" },
+  nav_goggins: { sorani: "GOGGINS · ڕەش", badini: "GOGGINS · رەش", ar: "GOGGINS · الأسود", en: "GOGGINS MODE" },
   nav_planner: { sorani: "پلان", badini: "پلان", ar: "الخطة", en: "Planner" },
   nav_analytics: { sorani: "شیکاری", badini: "شیکارکرن", ar: "التحليلات", en: "Analytics" },
   nav_tools: { sorani: "٨٠ ئامراز", badini: "٨٠ ئامیر", ar: "80 أداة", en: "80 Tools" },
@@ -56,9 +56,10 @@ const DICT = {
   // Mobile Bottom Nav
   mob_home: { sorani: "سەرەکی", badini: "سەرەکی", ar: "الرئيسية", en: "Home" },
   mob_doctor: { sorani: "دکتۆر", badini: "دکتور", ar: "الدكتور", en: "Doctor" },
-  mob_cam: { sorani: "کامێرا", badini: "کامێرا", ar: "كاميرا", en: "Cam" },
+  mob_workout: { sorani: "وەرزش", badini: "راھێنان", ar: "التمارين", en: "Workout" },
+  mob_goggins: { sorani: "Goggins", badini: "Goggins", ar: "غوغينز", en: "Goggins" },
   mob_foods: { sorani: "خۆراک", badini: "خارن", ar: "أطعمة", en: "Foods" },
-  mob_goggins: { sorani: "گۆگینز", badini: "گۆگینز", ar: "غوغينز", en: "Goggins" },
+  mob_fasting: { sorani: "ڕۆژوو", badini: "رۆژی", ar: "الصيام", en: "Fasting" },
 
   // Common Actions & Header
   accessibility: { sorani: "دەستگەیشتن", badini: "رێکخستنا دیتنێ", ar: "إمكانية الوصول", en: "Accessibility" },

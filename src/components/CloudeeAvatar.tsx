@@ -222,7 +222,7 @@ export function CloudeeAvatar({
             <ellipse cx={0} cy={0} rx={FLAT_AVATAR_SPEC.primary.rx} ry={FLAT_AVATAR_SPEC.primary.ry} />
           </g>
 
-          {/* Headphones (هێدسێت) when playing music / Quran / Goggins audio! */}
+          {/* Headphones (هێدسێت) when playing music / Quran / focus audio! */}
           {effectiveMood === "music" && (
             <g>
               <path

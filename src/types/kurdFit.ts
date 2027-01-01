@@ -40,11 +40,10 @@ export type CloudeeMood = DoctorMood;
 export type NavTab =
   | "dashboard"
   | "ai"
-  | "camera_tracker"
+  | "workout"
+  | "goggins"
   | "foods"
   | "fasting_gym"
-  | "gym_guide"
-  | "goggins"
   | "planner"
   | "analytics"
   | "features_100"
@@ -103,9 +102,14 @@ export interface UserProfile {
   liteTrialUntilIso?: string | null;
   gogginsTrialUsed?: boolean;
   gogginsTrialUntilIso?: string | null;
-  gogginsPaidUntilIso?: string | null;
   bannedUntilIso?: string | null;
   banReason?: string;
+  activeDateKey?: string | null;
+  isOnline?: boolean | null;
+  lastSeenIso?: string | null;
+  deviceLabel?: string | null;
+  todayCalories?: number | null;
+  todayNetCarbsG?: number | null;
 }
 
 export interface MealEntry {
@@ -119,6 +123,48 @@ export interface MealEntry {
   netCarbsG: number;
   isKeto: boolean;
   timestamp: string;
+}
+
+export interface DailyLogEntry {
+  dateKey: string;
+  caloriesEaten: number;
+  calorieGoal: number;
+  caloriesRemaining: number;
+  proteinG: number;
+  fatG: number;
+  netCarbsG: number;
+  netCarbLimitG: number;
+  waterMl: number;
+  ketoneMmol: number;
+  glucoseMgDl: number;
+  mealsCount: number;
+  mealsSummary: string;
+  savedAtIso: string;
+}
+
+export interface AdminLiveUserRecord {
+  uid: string;
+  name: string;
+  email: string;
+  role: "user" | "admin";
+  tier: TierMode;
+  isPro: boolean;
+  onboardingComplete: boolean;
+  isOnline: boolean;
+  lastSeenIso: string | null;
+  deviceLabel: string;
+  todayCalories: number;
+  dailyCalorieGoal: number;
+  todayNetCarbsG: number;
+  waterMl: number;
+  streakDays: number;
+  xp: number;
+  bannedUntilIso?: string | null;
+  banReason?: string;
+  goal?: GoalType;
+  age?: number;
+  weightKg?: number;
+  targetWeightKg?: number;
 }
 
 export type AiActionType =
@@ -178,6 +224,8 @@ export interface AiChatMessage {
   actionsApplied?: boolean;
   timestamp: string;
   isError?: boolean;
+  errorKind?: string;
+  retryPrompt?: string;
   mood?: DoctorMood;
 }
 
@@ -222,17 +270,10 @@ export interface BeginnerExercise {
   mistakeEn: string;
 }
 
-export interface GogginsCookie {
+export interface LegacyNote {
   id: string;
   title: string;
   date: string;
-}
-
-export interface FearEntry {
-  id: string;
-  fear: string;
-  counterAction: string;
-  completed: boolean;
 }
 
 export interface FeatureItem {
@@ -300,6 +341,7 @@ export interface TenQuestionAnswers {
   fastingSchedule: "none" | "16_8" | "18_6" | "20_4" | "omad" | "ramadan";
   dietStyle: "keto" | "low_carb" | "high_protein" | "carnivore" | "balanced";
   trainingDaysPerWeek: number;
+  focusTrack?: "keto_gym" | "goggins" | "both";
 }
 
 export interface SecurityAuditLog {
@@ -309,6 +351,8 @@ export interface SecurityAuditLog {
   ip: string;
   timestamp: string;
   detail: string;
+  prevHash?: string;
+  entryHash?: string;
 }
 
 export interface PromoBannerConfig {
@@ -371,8 +415,6 @@ export interface AdminUserRecord {
   onboardingAnswers: Partial<TenQuestionAnswers>;
   isVip: boolean;
   vipUntil?: string | null;
-  gogginsAccess: boolean;
-  gogginsUntil?: string | null;
   banned: boolean;
   banReason?: string;
   bannedUntilIso?: string | null;
@@ -422,11 +464,11 @@ export interface PaymentMethodConfig {
   instructionsKu: string;
 }
 
-export interface GogginsPackageConfig {
+export interface MembershipPackageConfig {
   id: string;
   titleKu: string;
   subtitleKu: string;
-  tier?: "lite" | "pro" | "vip" | "goggins";
+  tier?: "lite" | "pro" | "vip";
   durationDays: number;
   priceIqd: number;
   featuresKu?: string[];
@@ -488,20 +530,4 @@ export interface BanReportRecord {
   message: string;
   status: "open" | "resolved";
   createdAt: string;
-}
-
-export interface GogginsWorkoutLog {
-  id: string;
-  exerciseKey: string;
-  reps: number;
-  seconds: number;
-  strictMode: boolean;
-  createdAt: string;
-}
-
-export interface GogginsPhotoMeta {
-  id: string;
-  note: string;
-  dateIso: string;
-  dataUrlPreview?: string;
 }

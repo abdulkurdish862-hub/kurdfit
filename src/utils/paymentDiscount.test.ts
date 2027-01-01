@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { computePackageSubtotal, evaluateDiscountCode } from "./paymentDiscount";
 import type {
   DiscountCodeRecord,
-  GogginsPackageConfig,
+  MembershipPackageConfig,
   PromoBannerConfig,
   ReferralCodeRecord,
 } from "../types/kurdFit";
 
-const BASE_PKG: GogginsPackageConfig = {
+const BASE_PKG: MembershipPackageConfig = {
   id: "pkg_pro",
   titleKu: "کیتۆ پڕۆ",
   subtitleKu: "مانگانە",
@@ -22,7 +22,7 @@ const BASE_PKG: GogginsPackageConfig = {
   enabledMethods: ["fib", "fastpay"],
 };
 
-const SALE_PKG: GogginsPackageConfig = {
+const SALE_PKG: MembershipPackageConfig = {
   ...BASE_PKG,
   discountActive: true,
   discountType: "percent",

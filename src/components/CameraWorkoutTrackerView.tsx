@@ -7,6 +7,9 @@ import {
   AlertCircle,
   Loader2,
   SlidersHorizontal,
+  Volume2,
+  VolumeX,
+  RefreshCw,
 } from "lucide-react";
 import { FilesetResolver, PoseLandmarker } from "@mediapipe/tasks-vision";
 import {
@@ -38,11 +41,35 @@ const MEDIAPIPE_WASM_URL =
 const POSE_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 
+function playRepBeep(enabled: boolean) {
+  if (!enabled || typeof window === "undefined") return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(980, ctx.currentTime + 0.08);
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.15);
+    osc.onended = () => void ctx.close();
+  } catch {
+    // Audio playback optional
+  }
+}
+
 export function CameraWorkoutTrackerView({
   language,
   onLogCompletedSession,
 }: CameraWorkoutTrackerViewProps) {
   const isKu = language === "ku";
+  const isAr = language === "ar";
   const [activeKey, setActiveKey] = useState<ExerciseKey>("squat");
   const [states, setStates] = useState<Record<ExerciseKey, ExerciseRuntime>>(() => {
     const init = {} as Record<ExerciseKey, ExerciseRuntime>;
@@ -55,6 +82,10 @@ export function CameraWorkoutTrackerView({
   const [cameraActive, setCameraActive] = useState(false);
   const [loadingModel, setLoadingModel] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [delegateMode, setDelegateMode] = useState<"GPU" | "CPU">("GPU");
+  const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [repFlash, setRepFlash] = useState(false);
   const [detected, setDetected] = useState(false);
   const [activeSide, setActiveSide] = useState<BodySide>("LEFT");
   const [simAngle, setSimAngle] = useState(165);
@@ -66,13 +97,25 @@ export function CameraWorkoutTrackerView({
   const rafRef = useRef<number | null>(null);
   const activeKeyRef = useRef<ExerciseKey>(activeKey);
   const statesRef = useRef(states);
+  const soundEnabledRef = useRef(soundEnabled);
   const lastUiSyncRef = useRef(0);
+  const lastVideoTimeRef = useRef(-1);
+  const lastDetectTsRef = useRef(0);
+  const flashTimerRef = useRef<number | null>(null);
 
   activeKeyRef.current = activeKey;
   statesRef.current = states;
+  soundEnabledRef.current = soundEnabled;
 
   const spec = EXERCISE_SPECS[activeKey];
   const currentState = states[activeKey];
+
+  const triggerRepCelebration = useCallback(() => {
+    playRepBeep(soundEnabledRef.current);
+    setRepFlash(true);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setRepFlash(false), 320);
+  }, []);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -86,6 +129,7 @@ export function CameraWorkoutTrackerView({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    lastVideoTimeRef.current = -1;
     setCameraActive(false);
     setDetected(false);
   }, []);
@@ -93,6 +137,7 @@ export function CameraWorkoutTrackerView({
   useEffect(() => {
     return () => {
       stopCamera();
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
       landmarkerRef.current?.close();
       landmarkerRef.current = null;
     };
@@ -100,17 +145,21 @@ export function CameraWorkoutTrackerView({
 
   const resetCurrent = useCallback(() => {
     const key = activeKeyRef.current;
+    const fresh = createInitialRuntime();
+    statesRef.current = { ...statesRef.current, [key]: fresh };
     setStates((prev) => ({
       ...prev,
-      [key]: createInitialRuntime(),
+      [key]: fresh,
     }));
   }, []);
 
   const selectExercise = useCallback((key: ExerciseKey) => {
     setActiveKey(key);
+    const updated = { ...statesRef.current[key], lastTickMs: null };
+    statesRef.current = { ...statesRef.current, [key]: updated };
     setStates((prev) => ({
       ...prev,
-      [key]: { ...prev[key], lastTickMs: null },
+      [key]: updated,
     }));
     const targetSpec = EXERCISE_SPECS[key];
     setSimAngle(
@@ -122,7 +171,7 @@ export function CameraWorkoutTrackerView({
     );
   }, []);
 
-  // Keyboard shortcuts [1-9] switch exercise, [r] reset (matches Python script)
+  // Keyboard shortcuts [1-9] switch exercise, [R] reset
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -140,7 +189,7 @@ export function CameraWorkoutTrackerView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [resetCurrent, selectExercise]);
 
-  // Draw live pose loop
+  // Resilient live pose loop — auto-counts every rep cleanly without crashing on a single bad frame
   const runDetectionLoop = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
@@ -153,108 +202,167 @@ export function CameraWorkoutTrackerView({
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
 
+    const shouldMirror = facingMode === "user";
+
     if (ctx && video.readyState >= 2) {
       ctx.clearRect(0, 0, width, height);
-      ctx.save();
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, -width, 0, width, height);
-      ctx.restore();
+      if (shouldMirror) {
+        ctx.save();
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, -width, 0, width, height);
+        ctx.restore();
+      } else {
+        ctx.drawImage(video, 0, 0, width, height);
+      }
 
-      const nowMs = performance.now();
-      const result = landmarker.detectForVideo(video, nowMs);
-      const exKey = activeKeyRef.current;
-      const exSpec = EXERCISE_SPECS[exKey];
-      const runtime = statesRef.current[exKey];
+      // Guard strictly increasing timestamp & skip duplicate video frames (prevents MediaPipe VIDEO mode crashes)
+      const videoTime = video.currentTime;
+      if (videoTime !== lastVideoTimeRef.current) {
+        lastVideoTimeRef.current = videoTime;
+        const rawNow = performance.now();
+        const detectTs = rawNow > lastDetectTsRef.current ? rawNow : lastDetectTsRef.current + 1;
+        lastDetectTsRef.current = detectTs;
 
-      if (result.landmarks && result.landmarks.length > 0) {
-        const rawLm = result.landmarks[0] as PoseLandmark[];
-        // Mirror x coordinates so skeleton matches flipped video
-        const lm: PoseLandmark[] = rawLm.map((p) => ({ ...p, x: 1 - p.x }));
+        try {
+          const result = landmarker.detectForVideo(video, detectTs);
+          const exKey = activeKeyRef.current;
+          const exSpec = EXERCISE_SPECS[exKey];
+          const runtime = statesRef.current[exKey];
 
-        // Draw skeleton lines
-        ctx.strokeStyle = "rgba(108, 229, 43, 0.72)";
-        ctx.lineWidth = 3;
-        POSE_CONNECTIONS.forEach(([a, b]) => {
-          const pa = lm[a];
-          const pb = lm[b];
-          if (!pa || !pb) return;
-          ctx.beginPath();
-          ctx.moveTo(pa.x * width, pa.y * height);
-          ctx.lineTo(pb.x * width, pb.y * height);
-          ctx.stroke();
-        });
+          if (result.landmarks && result.landmarks.length > 0) {
+            const rawLm = result.landmarks[0] as PoseLandmark[];
+            const lm: PoseLandmark[] = shouldMirror
+              ? rawLm.map((p) => ({ ...p, x: 1 - p.x }))
+              : rawLm;
 
-        // Draw joints
-        lm.forEach((p, idx) => {
-          if (idx > 28) return;
-          ctx.fillStyle = "#FFFFFF";
-          ctx.beginPath();
-          ctx.arc(p.x * width, p.y * height, 4, 0, Math.PI * 2);
-          ctx.fill();
-        });
+            // Draw skeleton lines
+            ctx.strokeStyle = "rgba(108, 229, 43, 0.78)";
+            ctx.lineWidth = 3;
+            POSE_CONNECTIONS.forEach(([a, b]) => {
+              const pa = lm[a];
+              const pb = lm[b];
+              if (!pa || !pb) return;
+              if ((pa.visibility ?? 0) < 0.2 || (pb.visibility ?? 0) < 0.2) return;
+              ctx.beginPath();
+              ctx.moveTo(pa.x * width, pa.y * height);
+              ctx.lineTo(pb.x * width, pb.y * height);
+              ctx.stroke();
+            });
 
-        const { joints, side } = selectVisibleSide(lm, exSpec.joints);
-        const visibleEnough = joints.every(
-          (j) => (lm[j]?.visibility ?? 0) >= exSpec.minVisibility
-        );
+            // Draw joints
+            lm.forEach((p, idx) => {
+              if (idx > 28) return;
+              if ((p.visibility ?? 0) < 0.25) return;
+              ctx.fillStyle = "#FFFFFF";
+              ctx.beginPath();
+              ctx.arc(p.x * width, p.y * height, 4, 0, Math.PI * 2);
+              ctx.fill();
+            });
 
-        if (visibleEnough) {
-          const rawAngle = calculateAngle3D(lm[joints[0]], lm[joints[1]], lm[joints[2]]);
-          const updated = updateExerciseRuntime(exSpec, runtime, rawAngle, nowMs, lm);
-          statesRef.current = { ...statesRef.current, [exKey]: updated };
+            const { joints, side } = selectVisibleSide(lm, exSpec.joints);
+            const avgVis =
+              joints.reduce((sum, j) => sum + (lm[j]?.visibility ?? 0), 0) / joints.length;
+            const visibleEnough =
+              avgVis >= exSpec.minVisibility &&
+              joints.every((j) => (lm[j]?.visibility ?? 0) >= 0.25);
 
-          // Highlight active joints
-          joints.forEach((j) => {
-            const p = lm[j];
-            ctx.fillStyle = "#6CE52B";
-            ctx.beginPath();
-            ctx.arc(p.x * width, p.y * height, 7, 0, Math.PI * 2);
-            ctx.fill();
-          });
+            if (visibleEnough) {
+              const rawAngle = calculateAngle3D(lm[joints[0]], lm[joints[1]], lm[joints[2]]);
+              const updated = updateExerciseRuntime(exSpec, runtime, rawAngle, detectTs, lm);
+              const countedRep = updated.reps > runtime.reps;
+              statesRef.current = { ...statesRef.current, [exKey]: updated };
 
-          // Draw degree readout next to pivot joint
-          const pivot = lm[joints[1]];
-          const px = pivot.x * width + 12;
-          const py = pivot.y * height - 10;
-          ctx.fillStyle = "rgba(11,13,12,0.82)";
-          ctx.fillRect(px - 4, py - 18, 128, 24);
-          ctx.fillStyle = "#6CE52B";
-          ctx.font = "bold 14px 'JetBrains Mono', monospace";
-          ctx.fillText(`${Math.round(updated.angle)}° (${side})`, px, py);
+              if (countedRep) {
+                triggerRepCelebration();
+              }
 
-          if (nowMs - lastUiSyncRef.current > 80) {
-            lastUiSyncRef.current = nowMs;
-            setDetected(true);
-            setActiveSide(side);
-            setStates((prev) => ({ ...prev, [exKey]: updated }));
+              // Highlight active joints
+              joints.forEach((j) => {
+                const p = lm[j];
+                ctx.fillStyle = countedRep ? "#FACC15" : "#6CE52B";
+                ctx.beginPath();
+                ctx.arc(p.x * width, p.y * height, countedRep ? 10 : 7, 0, Math.PI * 2);
+                ctx.fill();
+              });
+
+              // Draw degree readout next to pivot joint
+              const pivot = lm[joints[1]];
+              const px = Math.min(width - 135, Math.max(8, pivot.x * width + 12));
+              const py = Math.max(24, pivot.y * height - 10);
+              ctx.fillStyle = "rgba(11,13,12,0.85)";
+              ctx.fillRect(px - 4, py - 18, 128, 24);
+              ctx.fillStyle = "#6CE52B";
+              ctx.font = "bold 14px 'JetBrains Mono', monospace";
+              ctx.fillText(`${Math.round(updated.angle)}° (${side})`, px, py);
+
+              if (countedRep || detectTs - lastUiSyncRef.current > 70) {
+                lastUiSyncRef.current = detectTs;
+                setDetected(true);
+                setActiveSide(side);
+                setStates((prev) => ({ ...prev, [exKey]: updated }));
+              }
+            } else if (detectTs - lastUiSyncRef.current > 150) {
+              lastUiSyncRef.current = detectTs;
+              setDetected(true);
+              const paused: ExerciseRuntime = {
+                ...runtime,
+                lastTickMs: null,
+                feedback: "Step back so your full body is visible",
+                feedbackKu: "کەمێک دوورکەرەوە با جەستەت بەتەواوی دیاربێت",
+              };
+              statesRef.current = { ...statesRef.current, [exKey]: paused };
+              setStates((prev) => ({ ...prev, [exKey]: paused }));
+            }
+          } else if (detectTs - lastUiSyncRef.current > 200) {
+            lastUiSyncRef.current = detectTs;
+            setDetected(false);
+            const waiting = { ...runtime, lastTickMs: null };
+            statesRef.current = { ...statesRef.current, [exKey]: waiting };
+            setStates((prev) => ({ ...prev, [exKey]: waiting }));
           }
-        } else if (nowMs - lastUiSyncRef.current > 150) {
-          lastUiSyncRef.current = nowMs;
-          setDetected(true);
-          setStates((prev) => ({
-            ...prev,
-            [exKey]: {
-              ...runtime,
-              lastTickMs: null,
-              feedback: "Full body not visible",
-              feedbackKu: "هەموو جەستە دیار نییە",
-            },
-          }));
+        } catch (frameErr) {
+          // Never kill the rAF loop on a transient frame glitch
+          console.warn("[PoseTracker] skipped frame:", frameErr instanceof Error ? frameErr.message : String(frameErr));
         }
-      } else if (nowMs - lastUiSyncRef.current > 200) {
-        lastUiSyncRef.current = nowMs;
-        setDetected(false);
-        setStates((prev) => ({
-          ...prev,
-          [exKey]: { ...runtime, lastTickMs: null },
-        }));
       }
     }
 
     rafRef.current = requestAnimationFrame(runDetectionLoop);
-  }, []);
+  }, [facingMode, triggerRepCelebration]);
 
-  const startCamera = async () => {
+  const initLandmarker = async (): Promise<PoseLandmarker> => {
+    if (landmarkerRef.current) return landmarkerRef.current;
+    const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+    try {
+      const gpuLandmarker = await PoseLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "GPU" },
+        runningMode: "VIDEO",
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.45,
+        minPosePresenceConfidence: 0.45,
+        minTrackingConfidence: 0.45,
+      });
+      setDelegateMode("GPU");
+      landmarkerRef.current = gpuLandmarker;
+      return gpuLandmarker;
+    } catch {
+      // Automatic CPU fallback for Android WebViews / devices without WebGL delegate
+      const cpuLandmarker = await PoseLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
+        runningMode: "VIDEO",
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.45,
+        minPosePresenceConfidence: 0.45,
+        minTrackingConfidence: 0.45,
+      });
+      setDelegateMode("CPU");
+      landmarkerRef.current = cpuLandmarker;
+      return cpuLandmarker;
+    }
+  };
+
+  const startCamera = async (overrideFacing?: "user" | "environment") => {
+    const mode = overrideFacing || facingMode;
     setCameraError(null);
     setLoadingModel(true);
     try {
@@ -262,37 +370,38 @@ export function CameraWorkoutTrackerView({
         throw new Error(
           isKu
             ? "ئەم وێبگەڕە پشتگیریی کامێرا ناکات."
-            : "Camera access is not supported in this browser."
+            : isAr
+              ? "هذا المتصفح لا يدعم الكاميرا."
+              : "Camera access is not supported in this browser."
         );
       }
 
+      stopCamera();
+
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        video: { facingMode: mode, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
       streamRef.current = stream;
 
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-
-      if (!landmarkerRef.current) {
-        const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
-        landmarkerRef.current = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: POSE_MODEL_URL,
-            delegate: "GPU",
-          },
-          runningMode: "VIDEO",
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.6,
-          minPosePresenceConfidence: 0.6,
-          minTrackingConfidence: 0.6,
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await new Promise<void>((resolve) => {
+          if (video.readyState >= 2) {
+            resolve();
+            return;
+          }
+          video.onloadedmetadata = () => resolve();
+          setTimeout(resolve, 1200);
         });
+        await video.play();
       }
 
+      await initLandmarker();
       setCameraActive(true);
+      lastVideoTimeRef.current = -1;
+      lastDetectTsRef.current = 0;
       rafRef.current = requestAnimationFrame(runDetectionLoop);
     } catch (err: unknown) {
       stopCamera();
@@ -300,27 +409,34 @@ export function CameraWorkoutTrackerView({
         err instanceof Error
           ? err.message
           : isKu
-            ? "کامێرا نەکرایەوە. دەتوانیت تاقیکردنەوەی گۆشە لە خوارەوە بەکار بهێنیت."
-            : "Camera could not start. Use the angle calibration slider below to test reps and holds.";
+            ? "کامێرا نەکرایەوە. دڵنیابە ڕێگەت بە کامێرا داوە، یان سلایدەری گۆشە بەکار بهێنە."
+            : isAr
+              ? "تعذر فتح الكاميرا. تأكد من منح الإذن أو استخدم شريط المحاكاة."
+              : "Camera could not start. Verify permissions or use the angle simulator below.";
       setCameraError(msg);
     } finally {
       setLoadingModel(false);
     }
   };
 
+  const handleFlipCamera = () => {
+    const next = facingMode === "user" ? "environment" : "user";
+    setFacingMode(next);
+    if (cameraActive) {
+      void startCamera(next);
+    }
+  };
+
   // Manual angle calibration feed (works offline/no webcam)
   const applySimulatedAngle = (nextAngle: number) => {
     setSimAngle(nextAngle);
-    const updated = updateExerciseRuntime(
-      spec,
-      states[activeKey],
-      nextAngle,
-      Date.now()
-    );
-    setStates((prev) => ({ ...prev, [activeKey]: updated }));
+    const prev = statesRef.current[activeKey];
+    const updated = updateExerciseRuntime(spec, prev, nextAngle, Date.now());
+    if (updated.reps > prev.reps) triggerRepCelebration();
+    statesRef.current = { ...statesRef.current, [activeKey]: updated };
+    setStates((s) => ({ ...s, [activeKey]: updated }));
   };
 
-  // Hold tick helper when testing hold mode via slider
   useEffect(() => {
     if (cameraActive || spec.mode !== "hold") return;
     if (simAngle < spec.targetHoldMin || simAngle > spec.targetHoldMax) return;
@@ -328,10 +444,9 @@ export function CameraWorkoutTrackerView({
       setStates((prev) => {
         const curr = prev[activeKey];
         if (curr.stage !== "holding") return prev;
-        return {
-          ...prev,
-          [activeKey]: updateExerciseRuntime(spec, curr, simAngle, Date.now()),
-        };
+        const updated = updateExerciseRuntime(spec, curr, simAngle, Date.now());
+        statesRef.current = { ...statesRef.current, [activeKey]: updated };
+        return { ...prev, [activeKey]: updated };
       });
     }, 200);
     return () => window.clearInterval(id);
@@ -345,20 +460,41 @@ export function CameraWorkoutTrackerView({
           <div>
             <h2 className="font-display-kf text-xl sm:text-2xl font-extrabold text-[#0B0D0C]">
               {isKu
-                ? "کامێرای زیرەکی وەرزش (٩ جوڵە)"
-                : "AI Camera Workout Tracker (9 Exercises)"}
+                ? "هەژمارکەری زیرەکی وەرزش بە کامێرا (خۆکار)"
+                : isAr
+                  ? "عدّاد التمارين التلقائي بالكاميرا"
+                  : "Auto Camera Rep Counter (9 Exercises)"}
             </h2>
             <p className="text-xs text-[#0B0D0C]/65 mt-0.5">
               {isKu
-                ? "کورتەکانی تەختەکلیل: [1-9] گۆڕینی جوڵە · [R] سفرکردنەوە"
-                : "Keyboard shortcuts: [1–9] switch exercise · [R] reset"}
+                ? "بە کردنەوەی کامێرا خۆکارانە جەستەت دەناسێتەوە و هەموو دووبارەبوونەوەکان دەژمێرێت · [1-9] گۆڕین · [R] سفر"
+                : isAr
+                  ? "يبدأ العد تلقائياً بمجرد فتح الكاميرا · [1-9] تبديل · [R] إعادة"
+                  : "Auto-counts reps the moment the camera opens · [1–9] switch · [R] reset"}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => setSoundEnabled((v) => !v)}
+              aria-label="Toggle rep beep sound"
+              className="inline-flex items-center justify-center rounded-full bg-[#F4F6F4] p-2.5 text-[#0B0D0C] hover:bg-black/10 cursor-pointer"
+            >
+              {soundEnabled ? <Volume2 className="h-4 w-4 text-[#389E0D]" /> : <VolumeX className="h-4 w-4 opacity-50" />}
+            </button>
+            <button
+              type="button"
+              onClick={handleFlipCamera}
+              aria-label="Flip camera"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F6F4] px-3.5 py-2.5 text-xs font-bold text-[#0B0D0C] hover:bg-black/10 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>{facingMode === "user" ? (isKu ? "پێشەوە" : "Front") : (isKu ? "پشتەوە" : "Rear")}</span>
+            </button>
+            <button
+              type="button"
               disabled={loadingModel}
-              onClick={cameraActive ? stopCamera : startCamera}
+              onClick={cameraActive ? stopCamera : () => void startCamera()}
               className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs sm:text-sm font-bold transition-transform hover:scale-[1.02] cursor-pointer ${
                 cameraActive
                   ? "bg-rose-600 text-white"
@@ -374,10 +510,10 @@ export function CameraWorkoutTrackerView({
               )}
               <span>
                 {loadingModel
-                  ? isKu ? "ئامادەکردن..." : "Loading AI..."
+                  ? isKu ? "ئامادەکردن..." : isAr ? "جاري التجهيز..." : "Loading AI..."
                   : cameraActive
-                    ? isKu ? "داخستنی کامێرا" : "Stop Camera"
-                    : isKu ? "کردنەوەی کامێرا" : "Start Camera"}
+                    ? isKu ? "داخستنی کامێرا" : isAr ? "إغلاق الكاميرا" : "Stop Camera"
+                    : isKu ? "کردنەوەی کامێرا" : isAr ? "فتح الكاميرا" : "Start Camera"}
               </span>
             </button>
             <button
@@ -386,12 +522,12 @@ export function CameraWorkoutTrackerView({
               className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F6F4] px-4 py-2.5 text-xs font-bold text-[#0B0D0C] hover:bg-black/10 cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>{isKu ? "سفرکردنەوە" : "Reset"}</span>
+              <span>{isKu ? "سفرکردنەوە" : isAr ? "تصفير" : "Reset"}</span>
             </button>
           </div>
         </div>
 
-        {/* 9 Exercise Selector Pills */}
+        {/* 9 Exercise Selector */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
           {EXERCISE_ORDER.map((key, idx) => {
             const ex = EXERCISE_SPECS[key];
@@ -423,8 +559,19 @@ export function CameraWorkoutTrackerView({
 
       {/* Main Stage: Camera Canvas + HUD Overlay */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8 relative overflow-hidden rounded-[2rem] bg-[#0B0D0C] border border-white/10 aspect-[4/3] flex items-center justify-center">
-          <video ref={videoRef} playsInline muted className="hidden" />
+        <div
+          className={`lg:col-span-8 relative overflow-hidden rounded-[2rem] bg-[#0B0D0C] border-2 transition-colors aspect-[4/3] flex items-center justify-center ${
+            repFlash ? "border-[#6CE52B]" : "border-white/10"
+          }`}
+        >
+          {/* Keep <video> rendered (not display:none) so iOS/Android WebViews decode frames continuously */}
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            autoPlay
+            className="pointer-events-none absolute h-px w-px opacity-0"
+          />
           <canvas
             ref={canvasRef}
             data-testid="pose-tracker-canvas"
@@ -450,17 +597,20 @@ export function CameraWorkoutTrackerView({
               )}
               <button
                 type="button"
-                onClick={startCamera}
-                className="liquid-glass-lime inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-[#0B0D0C] cursor-pointer"
+                disabled={loadingModel}
+                onClick={() => void startCamera()}
+                className="liquid-glass-lime inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-[#0B0D0C] cursor-pointer disabled:opacity-60"
               >
-                <Camera className="h-4 w-4" />
-                <span>{isKu ? "چالاککردنی کامێرای MediaPipe" : "Launch Live Pose Camera"}</span>
+                {loadingModel ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+                <span>
+                  {isKu ? "کردنەوەی کامێرای هەژمارکەری خۆکار" : isAr ? "تشغيل الكاميرا والعد التلقائي" : "Launch Auto Rep Camera"}
+                </span>
               </button>
             </div>
           )}
 
-          {/* On-Screen HUD Dashboard (matches Python cv2 overlay) */}
-          <div className="pointer-events-none absolute top-4 start-4 rounded-2xl bg-black/80 backdrop-blur-md border border-[#6CE52B]/35 p-4 text-white min-w-[215px] space-y-1 tabular-nums">
+          {/* On-Screen HUD Overlay */}
+          <div className="pointer-events-none absolute top-4 start-4 rounded-2xl bg-black/80 backdrop-blur-md border border-[#6CE52B]/35 p-4 text-white min-w-[220px] space-y-1 tabular-nums">
             <p className="text-xs font-bold text-white/80">
               {isKu ? spec.nameKu : spec.nameEn} ({spec.mode})
             </p>
@@ -469,7 +619,7 @@ export function CameraWorkoutTrackerView({
               className="font-display-kf text-3xl font-extrabold text-[#6CE52B]"
             >
               {spec.mode === "reps"
-                ? `${currentState.reps} ${isKu ? "جار" : "Reps"}`
+                ? `${currentState.reps} ${isKu ? "جار" : isAr ? "تكرار" : "Reps"}`
                 : `${currentState.holdSeconds.toFixed(1)}s`}
             </p>
             <p className="text-xs text-white/75">
@@ -480,8 +630,10 @@ export function CameraWorkoutTrackerView({
               {isKu ? currentState.feedbackKu : currentState.feedback}
             </p>
             {cameraActive && (
-              <p className="text-[11px] text-white/55">
-                {detected ? `${activeSide} · Detected` : isKu ? "چاوەڕێی جەستە..." : "Seeking pose..."}
+              <p className="text-[11px] text-white/60">
+                {detected
+                  ? `${activeSide} · ${delegateMode} · LIVE`
+                  : isKu ? "لەبەردەم کامێرا بوەستە..." : "Step into frame..."}
               </p>
             )}
           </div>
@@ -491,7 +643,7 @@ export function CameraWorkoutTrackerView({
         <div className="lg:col-span-4 space-y-4">
           <div className="rounded-[2rem] bg-white p-5 border border-black/[0.08] space-y-3 tabular-nums">
             <h3 className="font-display-kf text-base font-extrabold text-[#0B0D0C]">
-              {isKu ? "زانیاریی تەکنیکیی جوڵەکە" : "Joint Angle Spec"}
+              {isKu ? "زانیاریی تەکنیکیی جوڵەکە" : isAr ? "مواصفات الزاوية" : "Joint Angle Spec"}
             </h3>
             <div className="space-y-2 text-xs">
               <div className="flex justify-between rounded-xl bg-[#F4F6F4] px-3.5 py-2.5">
@@ -524,7 +676,6 @@ export function CameraWorkoutTrackerView({
             </div>
           </div>
 
-          {/* Interactive Angle Tester (great when camera is off) */}
           <div className="rounded-[2rem] bg-white p-5 border border-black/[0.08] space-y-3">
             <div className="flex items-center gap-2 text-xs font-bold text-[#0B0D0C]">
               <SlidersHorizontal className="h-4 w-4 text-[#389E0D]" />

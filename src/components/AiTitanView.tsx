@@ -1,7 +1,14 @@
 import { useState, useRef, useMemo, useEffect, type ChangeEvent, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { useGlobalAudio } from "../contexts/AudioPlayerContext";
-import { apiFetch } from "../utils/apiClient";
+import {
+  ApiClientError,
+  apiFetch,
+  getLocalizedApiError,
+  parseApiErrorResponse,
+  runDoctorDiagnostics,
+  type DoctorDiagnosticsReport,
+} from "../utils/apiClient";
 import {
   Send,
   Camera,
@@ -15,7 +22,22 @@ import {
   HeartHandshake,
   Scale,
   FlaskConical,
+  RotateCcw,
+  Activity,
+  History,
+  MessageSquarePlus,
+  Trash2,
+  Search,
+  X,
 } from "lucide-react";
+import {
+  createChatThread,
+  deleteChatThread,
+  loadChatThreads,
+  saveChatThreads,
+  upsertThreadMessages,
+  type DoctorChatThread,
+} from "../utils/chatHistory";
 import { CloudeeAvatar } from "./CloudeeAvatar";
 import { BotanicalPetalDiagram } from "./BotanicalPetalDiagram";
 import { MacroDonutChart } from "./MacroDonutChart";
@@ -49,6 +71,7 @@ interface AiTitanViewProps {
   onApplyAction: (action: AiActionProposal) => void;
   onLogMeal: (meal: Omit<MealEntry, "id" | "timestamp">) => void;
   onNavigateTab: (tab: NavTab) => void;
+  isAdmin?: boolean;
 }
 
 export function AiTitanView({
@@ -61,25 +84,103 @@ export function AiTitanView({
   waterMl,
   onApplyAction,
   onLogMeal,
+  isAdmin = false,
 }: AiTitanViewProps) {
   const isKu = language === "ku";
+  const isAr = language === "ar";
   const isDarkTier = tier !== "standard";
   const { isPlaying: isAudioPlaying } = useGlobalAudio();
 
+  const accountKey = profile.email || profile.name || "guest";
+  const [threads, setThreads] = useState<DoctorChatThread[]>(() => {
+    const loaded = loadChatThreads(accountKey);
+    if (loaded.length > 0) return loaded;
+    return [createChatThread(language, "coach")];
+  });
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => {
+    const loaded = loadChatThreads(accountKey);
+    return loaded[0]?.id ?? threads[0].id;
+  });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historySearch, setHistorySearch] = useState("");
+
   const [mode, setMode] = useState<"coach" | "drill" | "motivation">("coach");
+  const [mobilePane, setMobilePane] = useState<"chat" | "scanner">("chat");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState<AiChatMessage[]>([
-    {
-      id: "welcome-cloudee",
-      role: "assistant",
-      text: isKu
-        ? "سڵاو! من دکتۆرم — یارمەتیدەر و ڕاهێنەری زیرەکی کورد فیت. بڵێ چیت خوارد یان خواردەوە (نموونە: قوتویەک پێپسیم خواردەوە)، یان هەر ڕێکخستنێکی ئەپەکە بە فەرمان بگۆڕە."
-        : "Hi! I am Doctor — your smart Kurd Fit AI coach. Tell me what you ate or drank (e.g., I drank a can of Pepsi), scan a plate with gram overrides, or ask me to change any app setting.",
-      auraLine: isKu ? "هەموو فەرمانێک بە پشتڕاستکردنەوەی ١-کلیک" : "1-CLICK CONFIRMATION GATED",
-      timestamp: "now",
-    },
-  ]);
+  const [messages, setMessages] = useState<AiChatMessage[]>(() => {
+    const active = threads.find((t) => t.id === activeThreadId) ?? threads[0];
+    return active ? active.messages : createChatThread(language, "coach").messages;
+  });
+
+  // Reload account-scoped history when account changes
+  useEffect(() => {
+    const loaded = loadChatThreads(accountKey);
+    const nextThreads = loaded.length > 0 ? loaded : [createChatThread(language, mode)];
+    setThreads(nextThreads);
+    setActiveThreadId(nextThreads[0].id);
+    setMessages(nextThreads[0].messages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountKey]);
+
+  // Persist every message update automatically into the active thread
+  useEffect(() => {
+    if (!activeThreadId || messages.length === 0) return;
+    setThreads((prev) => {
+      const next = upsertThreadMessages(prev, activeThreadId, messages, mode, language);
+      saveChatThreads(accountKey, next);
+      return next;
+    });
+  }, [messages, activeThreadId, mode, language, accountKey]);
+
+  const handleNewChat = () => {
+    const fresh = createChatThread(language, mode);
+    setThreads((prev) => {
+      const next = [fresh, ...prev];
+      saveChatThreads(accountKey, next);
+      return next;
+    });
+    setActiveThreadId(fresh.id);
+    setMessages(fresh.messages);
+    setHistoryOpen(false);
+  };
+
+  const handleSelectThread = (thread: DoctorChatThread) => {
+    setActiveThreadId(thread.id);
+    setMode(thread.mode);
+    setMessages(thread.messages);
+    setHistoryOpen(false);
+  };
+
+  const handleDeleteThread = (threadId: string) => {
+    setThreads((prev) => {
+      const remaining = deleteChatThread(prev, threadId);
+      if (remaining.length === 0) {
+        const fresh = createChatThread(language, mode);
+        saveChatThreads(accountKey, [fresh]);
+        setActiveThreadId(fresh.id);
+        setMessages(fresh.messages);
+        return [fresh];
+      }
+      saveChatThreads(accountKey, remaining);
+      if (threadId === activeThreadId) {
+        setActiveThreadId(remaining[0].id);
+        setMode(remaining[0].mode);
+        setMessages(remaining[0].messages);
+      }
+      return remaining;
+    });
+  };
+
+  const filteredThreads = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return threads;
+    return threads.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.messages.some((m) => m.text.toLowerCase().includes(q))
+    );
+  }, [threads, historySearch]);
 
   // Hybrid Food Vision Scanner state
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -91,6 +192,23 @@ export function AiTitanView({
   const [aiWarningsKu, setAiWarningsKu] = useState<string[]>([]);
   const [gramOverrides, setGramOverrides] = useState<Record<string, number>>({});
   const [selectedPetalId, setSelectedPetalId] = useState<string | null>(null);
+  const lastFoodFileRef = useRef<File | null>(null);
+
+  // Dev/admin-only Doctor connectivity diagnostics state
+  const canRunDiagnostics = Boolean(import.meta.env?.DEV || isAdmin);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagReport, setDiagReport] = useState<DoctorDiagnosticsReport | null>(null);
+
+  const handleRunDiagnostics = async () => {
+    if (diagLoading || !canRunDiagnostics) return;
+    setDiagLoading(true);
+    try {
+      const report = await runDoctorDiagnostics(language);
+      setDiagReport(report);
+    } finally {
+      setDiagLoading(false);
+    }
+  };
 
   const hybridSummary = useMemo(() => {
     if (!detectedItems) return null;
@@ -213,10 +331,10 @@ export function AiTitanView({
           },
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Unable to reach AI coach.");
+        throw await parseApiErrorResponse(res, language);
       }
+      const data = await res.json();
 
       const replyMsg: AiChatMessage = {
         id: `a-${Date.now()}`,
@@ -270,15 +388,25 @@ export function AiTitanView({
           },
         ]);
       } else {
-        const errText = err instanceof Error ? err.message : "Request failed.";
+        const apiErr =
+          err instanceof ApiClientError
+            ? err
+            : new ApiClientError({
+                status: 0,
+                code: "cors_or_network",
+                userMessage: getLocalizedApiError(language, "cors_or_network"),
+                retryable: true,
+              });
         setMessages((prev) => [
           ...prev,
           {
             id: `e-${Date.now()}`,
             role: "assistant",
-            text: errText,
+            text: apiErr.userMessage,
             timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
             isError: true,
+            errorKind: apiErr.code,
+            retryPrompt: trimmed,
           },
         ]);
       }
@@ -287,47 +415,88 @@ export function AiTitanView({
     }
   };
 
-  const handleFoodUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const compressImageForVision = async (file: File): Promise<{ dataUrl: string; mimeType: string }> => {
+    const fallbackRead = () =>
+      new Promise<{ dataUrl: string; mimeType: string }>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve({ dataUrl: String(reader.result), mimeType: file.type || "image/jpeg" });
+        reader.onerror = () => reject(new Error("Could not read file."));
+        reader.readAsDataURL(file);
+      });
+
+    if (typeof document === "undefined" || typeof createImageBitmap !== "function") {
+      return fallbackRead();
+    }
+
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = 1024;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const targetW = Math.max(1, Math.round(bitmap.width * scale));
+      const targetH = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        bitmap.close();
+        return fallbackRead();
+      }
+      ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+      bitmap.close();
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      return { dataUrl, mimeType: "image/jpeg" };
+    } catch {
+      return fallbackRead();
+    }
+  };
+
+  const runFoodAnalysis = async (file: File) => {
+    lastFoodFileRef.current = file;
     setScanError(null);
     setDetectedItems(null);
     setGramOverrides({});
     setScanLoading(true);
 
     try {
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Could not read file."));
-        reader.readAsDataURL(file);
-      });
+      const { dataUrl, mimeType } = await compressImageForVision(file);
 
       const res = await apiFetch("/api/ai/food-analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         language,
-        timeoutMs: 30_000,
+        timeoutMs: 32_000,
         maxRetries: 1,
         body: JSON.stringify({
-          imageBase64: base64,
-          mimeType: file.type || "image/jpeg",
+          imageBase64: dataUrl,
+          mimeType,
           dietMode,
+          language,
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Food analysis failed.");
+        throw await parseApiErrorResponse(res, language);
       }
+      const data = await res.json();
       setDetectedItems(data.rawItems || DEMO_HYBRID_PLATE);
       setRefDetected(Boolean(data.summary?.referenceObjectDetected));
       setAiWarningsKu(Array.isArray(data.summary?.warningsKu) ? data.summary.warningsKu : []);
     } catch (err: unknown) {
-      setScanError(err instanceof Error ? err.message : "Could not scan photo.");
+      const message =
+        err instanceof ApiClientError
+          ? err.userMessage
+          : getLocalizedApiError(language, "cors_or_network");
+      setScanError(message);
     } finally {
       setScanLoading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+  };
+
+  const handleFoodUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await runFoodAnalysis(file);
   };
 
   const loadSampleHybridPlate = () => {
@@ -361,40 +530,77 @@ export function AiTitanView({
     : "bg-white border border-black/[0.08] text-[#0B0D0C]";
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-4 w-full max-w-full min-w-0">
+      {/* Mobile-only clean segmented switcher (Chat vs Scanner — prevents crowding & double scrollbars) */}
+      <div
+        className={`flex lg:hidden items-center gap-1 p-1 rounded-xl border ${
+          isDarkTier ? "bg-white/6 border-white/10" : "bg-black/[0.04] border-black/[0.06]"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setMobilePane("chat")}
+          className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-extrabold transition cursor-pointer ${
+            mobilePane === "chat"
+              ? "bg-[#0B0D0C] text-[#6CE52B] shadow-sm"
+              : isDarkTier
+                ? "text-white/70"
+                : "text-[#0B0D0C]/70"
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>{isAr ? "المحادثة" : isKu ? "گفتوگۆ لەگەڵ دکتۆر" : "Doctor Chat"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane("scanner")}
+          className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-extrabold transition cursor-pointer ${
+            mobilePane === "scanner"
+              ? "bg-[#0B0D0C] text-[#6CE52B] shadow-sm"
+              : isDarkTier
+                ? "text-white/70"
+                : "text-[#0B0D0C]/70"
+          }`}
+        >
+          <Camera className="h-3.5 w-3.5" />
+          <span>{isAr ? "ماسح الطعام" : isKu ? "سکانەری خواردن" : "Food Scanner"}</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start w-full min-w-0">
       {/* Left: Cloudee Reactive Chamber + Hybrid Food Vision Scanner */}
-      <div className="lg:col-span-5 space-y-5">
+      <div className={`${mobilePane === "scanner" ? "block" : "hidden"} lg:block lg:col-span-5 space-y-4 min-w-0 w-full`}>
         <div
-          className={`rounded-[2rem] p-5 border backdrop-blur-xl ${
+          className={`rounded-3xl p-4 sm:p-5 border backdrop-blur-xl ${
             isDarkTier
-              ? "bg-white/6 border-white/15 text-white"
+              ? "bg-white/6 border-white/12 text-white"
               : "bg-gradient-to-b from-white to-[#F2F6FF] border-black/[0.08] text-[#0B0D0C]"
           }`}
         >
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-3.5">
             <CloudeeAvatar
               mood={cloudeeMood}
               isAudioPlaying={isAudioPlaying}
               showMoodBadge
-              size={104}
+              size={84}
               label={isKu ? "دکتۆر — یارمەتیدەری زیرەک" : "Doctor AI"}
             />
             <div className="flex-1 min-w-0 space-y-1">
-              <p className="font-mono text-[11px] font-bold text-[#389E0D]">
-                DOCTOR · SMART AI
+              <p className="text-[11px] font-bold text-[#389E0D]">
+                {isKu ? "یارمەتیدەری زیرەکی کیتۆ" : "Smart Keto Companion"}
               </p>
-              <h2 className="font-display-kf text-xl font-extrabold">
-                {isKu ? "دکتۆر — یارمەتیدەری زیرەکت" : "Doctor AI Companion"}
+              <h2 className="font-display-kf text-lg sm:text-xl font-extrabold leading-tight">
+                {isKu ? "دکتۆر کورد فیت" : "Doctor AI"}
               </h2>
-              <p className={`text-xs leading-relaxed ${isDarkTier ? "text-white/70" : "text-[#0B0D0C]/65"}`}>
+              <p className={`text-xs leading-relaxed ${isDarkTier ? "text-white/65" : "text-[#0B0D0C]/60"}`}>
                 {isKu
-                  ? "هەست بە چاو، نووسین، کیتۆ، بەفر و هەموو فەرمانەکان دەکات."
-                  : "Reacts to your pointer, ketosis, workouts, typing, and snow."}
+                  ? "تۆمارکردنی ژەم، سکانکردنی خواردن و ڕێنماییکردنی ڕۆژانە."
+                  : "Log meals, scan plates, and get live keto coaching."}
               </p>
             </div>
           </div>
 
-          <div className={`mt-4 grid grid-cols-3 gap-1.5 rounded-2xl p-1 ${isDarkTier ? "bg-white/10" : "bg-black/[0.05]"}`}>
+          <div className={`mt-3.5 grid grid-cols-3 gap-1 rounded-xl p-1 ${isDarkTier ? "bg-white/10" : "bg-black/[0.05]"}`}>
             {(
               [
                 { id: "coach", labelKu: "کیتۆ", labelEn: "Coach", Icon: Sparkles },
@@ -406,7 +612,7 @@ export function AiTitanView({
                 key={id}
                 type="button"
                 onClick={() => setMode(id)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
                   mode === id
                     ? "bg-[#6CE52B] text-[#0B0D0C] shadow-sm"
                     : isDarkTier
@@ -422,7 +628,7 @@ export function AiTitanView({
         </div>
 
         {/* Hybrid Food Vision Scanner */}
-        <div className={`rounded-[2rem] p-5 space-y-4 ${cardSurfaceCls}`}>
+        <div className={`rounded-3xl p-4 sm:p-5 space-y-4 ${cardSurfaceCls}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0D0C] text-[#6CE52B]">
@@ -495,9 +701,24 @@ export function AiTitanView({
           </div>
 
           {scanError && (
-            <div className="flex items-start gap-2 rounded-xl bg-rose-500/15 p-3 text-xs text-rose-500 border border-rose-500/30">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{scanError}</span>
+            <div className="flex items-start justify-between gap-2 rounded-xl bg-rose-500/15 p-3 text-xs text-rose-500 border border-rose-500/30">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{scanError}</span>
+              </div>
+              {lastFoodFileRef.current && (
+                <button
+                  type="button"
+                  disabled={scanLoading}
+                  onClick={() => {
+                    if (lastFoodFileRef.current) void runFoodAnalysis(lastFoodFileRef.current);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-1 text-[11px] font-bold hover:bg-rose-500/30 cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>{isKu ? "دووبارە" : isAr ? "إعادة" : "Retry"}</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -616,62 +837,241 @@ export function AiTitanView({
         </div>
       </div>
 
-      {/* Right: Luminous Glass Chat Stream + Follow-Up Clarification & Full-Control Action Cards */}
-      <div className={`lg:col-span-7 flex flex-col rounded-[2rem] overflow-hidden min-h-[620px] backdrop-blur-2xl ${chatSurfaceCls}`}>
-        <div className={`flex items-center justify-between border-b px-6 py-4 ${isDarkTier ? "border-white/10" : "border-black/[0.06] bg-white/55"}`}>
+      {/* Right: Clean, Full-Width Uncluttered Chat Chamber + Saved History Drawer */}
+      <div
+        className={`${
+          mobilePane === "chat" ? "flex" : "hidden"
+        } lg:flex lg:col-span-7 flex-col rounded-3xl overflow-hidden w-full min-w-0 h-[calc(100dvh-16rem)] min-h-[430px] max-h-[760px] lg:h-[650px] backdrop-blur-2xl ${chatSurfaceCls}`}
+      >
+        <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3.5 sm:px-5 py-3 shrink-0 ${isDarkTier ? "border-white/10" : "border-black/[0.06] bg-white/60"}`}>
           <div>
             <h2 className="font-display-kf text-lg font-extrabold">
-              {isKu ? "چاتی زیرەکی دکتۆر" : "Doctor Smart Chat"}
+              {isKu ? "چاتی زیرەکی دکتۆر" : isAr ? "دردشة دكتور الذكية" : "Doctor Smart Chat"}
             </h2>
             <p className="text-xs font-semibold text-[#389E0D]">
               {isKu
-                ? "پرسیاری ورد + کۆنترۆڵی هەموو ڕێکخستنەکان"
-                : "Follow-up questions · Full app control"}
+                ? "هەموو قسەکان بە شێوەی خۆکار سەیڤ دەبن"
+                : isAr
+                  ? "يتم حفظ جميع المحادثات تلقائياً"
+                  : "All chats auto-saved · 1-click actions"}
             </p>
           </div>
-          <span className="font-mono text-xs font-bold opacity-65 tabular-nums">
-            <bdi dir="ltr">
-              {totalCalories} / {profile.dailyCalorieGoal} kcal
-            </bdi>
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleNewChat}
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                isDarkTier
+                  ? "border-white/15 bg-white/10 text-white hover:bg-white/20"
+                  : "border-black/10 bg-white text-[#0B0D0C] hover:bg-black/5"
+              }`}
+              title={isKu ? "گفتوگۆی نوێ" : isAr ? "محادثة جديدة" : "New chat"}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5 text-[#389E0D]" />
+              <span>{isKu ? "نوێ" : isAr ? "جديد" : "New"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                historyOpen
+                  ? "border-[#6CE52B] bg-[#6CE52B] text-[#0B0D0C]"
+                  : isDarkTier
+                    ? "border-white/15 bg-white/10 text-white hover:bg-white/20"
+                    : "border-black/10 bg-white text-[#0B0D0C] hover:bg-black/5"
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>{isKu ? `مێژوو (${threads.length})` : isAr ? `السجل (${threads.length})` : `History (${threads.length})`}</span>
+            </button>
+            {canRunDiagnostics && (
+              <button
+                type="button"
+                onClick={handleRunDiagnostics}
+                disabled={diagLoading}
+                className="inline-flex items-center gap-1 rounded-full border border-[#389E0D]/35 bg-[#6CE52B]/15 px-3 py-1 text-[11px] font-bold text-[#2E7D0B] dark:text-[#6CE52B] hover:bg-[#6CE52B]/25 cursor-pointer disabled:opacity-60"
+              >
+                {diagLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Activity className="h-3 w-3" />}
+                <span>{isKu ? "پشکنین" : isAr ? "تشخيص" : "Diagnose"}</span>
+              </button>
+            )}
+            <span className="font-mono text-xs font-bold opacity-65 tabular-nums">
+              <bdi dir="ltr">
+                {totalCalories} / {profile.dailyCalorieGoal} kcal
+              </bdi>
+            </span>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+        {/* Collapsible Saved Chat History Panel */}
+        {historyOpen && (
+          <div className={`border-b p-4 space-y-3 ${isDarkTier ? "border-white/10 bg-black/30" : "border-black/[0.06] bg-white/75"}`}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-extrabold">
+                {isKu ? "مێژووی گفتوگۆ سەیڤکراوەکان" : isAr ? "سجل المحادثات المحفوظة" : "Saved Chat History"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                aria-label="Close history"
+                className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-45" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder={isKu ? "گەڕان لە مێژوو..." : isAr ? "بحث في السجل..." : "Search saved chats..."}
+                className={`w-full rounded-xl ps-9 pe-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#6CE52B] ${
+                  isDarkTier ? "bg-white/10 text-white placeholder:text-white/45" : "bg-[#F4F6F4] text-[#0B0D0C] placeholder:text-[#0B0D0C]/45"
+                }`}
+              />
+            </div>
+            <div className="max-h-52 overflow-y-auto space-y-1.5 pe-1">
+              {filteredThreads.length === 0 ? (
+                <p className="py-4 text-center text-xs opacity-60">
+                  {isKu ? "هیچ گفتوگۆیەک نەدۆزرایەوە." : isAr ? "لم يتم العثور على محادثات." : "No matching chats found."}
+                </p>
+              ) : (
+                filteredThreads.map((thr) => {
+                  const isActive = thr.id === activeThreadId;
+                  const updatedLabel = (() => {
+                    try {
+                      return new Date(thr.updatedAt).toLocaleString([], {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      });
+                    } catch {
+                      return "";
+                    }
+                  })();
+                  return (
+                    <div
+                      key={thr.id}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                        isActive
+                          ? "border-[#6CE52B] bg-[#6CE52B]/15"
+                          : isDarkTier
+                            ? "border-white/10 bg-white/5 hover:bg-white/10"
+                            : "border-black/[0.06] bg-white hover:bg-[#F4F6F4]"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectThread(thr)}
+                        className="flex-1 min-w-0 text-start cursor-pointer"
+                      >
+                        <p className="font-bold truncate">{thr.title}</p>
+                        <p className="text-[10px] opacity-60 tabular-nums">
+                          {thr.messages.length} {isKu ? "نامە" : isAr ? "رسالة" : "msgs"} · {updatedLabel}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteThread(thr.id)}
+                        aria-label={isKu ? "سڕینەوەی گفتوگۆ" : "Delete chat"}
+                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-500/15 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {canRunDiagnostics && diagReport && (
+          <div className="mx-5 mt-4 rounded-2xl border border-black/10 bg-black/[0.03] dark:border-white/15 dark:bg-white/5 p-3.5 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+              <span className="font-bold">
+                {isKu ? "دۆخی پەیوەندیی دکتۆر (تەنها ئادمین)" : "Doctor Diagnostics (admin/dev)"}
+              </span>
+              <span className="opacity-70">{diagReport.origin}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono text-[11px]">
+              <div>API Base: {diagReport.apiBase}</div>
+              <div>AI Server Ready: {diagReport.aiConfigured ? "YES" : "NO"}</div>
+              <div>App Check Web: {diagReport.appCheckConfigured ? "CONFIGURED" : "UNCONFIGURED (soft mode)"}</div>
+              <div>
+                CORS Allowed:{" "}
+                {diagReport.corsOriginAllowed === null ? "UNKNOWN" : diagReport.corsOriginAllowed ? "YES" : "BLOCKED"}
+              </div>
+            </div>
+            <div className="space-y-1">
+              {diagReport.checks.map((c) => (
+                <div
+                  key={c.name}
+                  className={`rounded-lg px-2.5 py-1.5 font-mono text-[11px] ${
+                    c.ok
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                  }`}
+                >
+                  {c.ok ? "OK" : "FAIL"} · {c.name}: {c.detail}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-3.5 sm:p-5 space-y-3.5">
           {messages.map((msg) => (
             <motion.div
               key={msg.id}
               initial={{ opacity: 0, y: 10, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ type: "spring", stiffness: 280, damping: 24 }}
-              className={`flex gap-2.5 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+              className={`flex gap-2 min-w-0 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
             >
               {msg.role === "assistant" && (
-                <div className="shrink-0 mt-1">
+                <div className="shrink-0 mt-0.5 hidden sm:block">
                   <CloudeeAvatar
                     mood={msg.isError ? "alert" : "happy"}
-                    size={36}
+                    size={32}
                     interactive={false}
                   />
                 </div>
               )}
 
               <div
-                className={`max-w-[82%] rounded-3xl px-4.5 py-3.5 text-sm leading-relaxed ${
+                className={`max-w-[92%] sm:max-w-[82%] min-w-0 break-words rounded-2xl px-3.5 sm:px-4 py-2.5 sm:py-3 text-sm leading-relaxed ${
                   msg.role === "user"
                     ? "bg-[#0B0D0C] text-white font-medium shadow-md"
                     : msg.isError
                       ? "bg-rose-500/15 text-rose-500 border border-rose-500/35"
                       : isDarkTier
                         ? "bg-white/10 text-white border border-white/12"
-                        : "bg-white/85 text-[#0B0D0C] border border-white shadow-[0_10px_30px_-14px_rgba(99,102,241,0.18)]"
+                        : "bg-white/95 text-[#0B0D0C] border border-black/[0.06] shadow-sm"
                 }`}
               >
                 {msg.auraLine && (
-                  <p className="mb-1 font-mono text-[10px] font-bold text-[#389E0D]">
+                  <p className="mb-1.5 text-[11px] font-semibold leading-snug text-[#389E0D]">
                     {msg.auraLine}
                   </p>
                 )}
                 <p>{msg.text}</p>
+
+                {msg.isError && msg.retryPrompt && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleSend(undefined, msg.retryPrompt)}
+                    className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-500/40 px-3 py-1 text-xs font-bold text-rose-600 dark:text-rose-300 hover:bg-rose-500/30 cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>
+                      {isKu ? "دووبارە هەوڵبدەرەوە" : isAr ? "إعادة المحاولة" : "Retry"}
+                    </span>
+                  </button>
+                )}
 
                 {/* Follow-up clarifying questions chips */}
                 {msg.followUpQuestions && msg.followUpQuestions.length > 0 && (
@@ -739,17 +1139,17 @@ export function AiTitanView({
           )}
         </div>
 
-        {/* Quick prompts */}
-        <div className="flex flex-wrap gap-2 px-5 pb-3">
+        {/* Compact single-line quick suggestions (never stacks vertically & crowds mobile) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 sm:px-4 pb-2.5 shrink-0 max-w-full">
           {quickPrompts.map((qp, idx) => (
             <button
               key={idx}
               type="button"
               onClick={() => setInput(qp)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold border transition cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border transition cursor-pointer ${
                 isDarkTier
-                  ? "bg-white/8 border-white/15 text-white/85 hover:bg-white/15"
-                  : "bg-white/80 border-black/[0.08] text-[#0B0D0C]/80 hover:bg-white"
+                  ? "bg-white/6 border-white/12 text-white/80 hover:bg-white/12"
+                  : "bg-white/80 border-black/[0.08] text-[#0B0D0C]/75 hover:bg-white"
               }`}
             >
               {qp}
@@ -757,11 +1157,11 @@ export function AiTitanView({
           ))}
         </div>
 
-        {/* Floating glass composer dock */}
+        {/* Always-Visible Mobile-Safe Composer Dock with Guaranteed Visible Send Button */}
         <form
           onSubmit={handleSend}
-          className={`flex items-center gap-2 border-t p-4 ${
-            isDarkTier ? "border-white/10 bg-black/20" : "border-black/[0.06] bg-white/70"
+          className={`flex items-center gap-2 border-t p-2.5 sm:p-3.5 w-full min-w-0 shrink-0 ${
+            isDarkTier ? "border-white/10 bg-black/25" : "border-black/[0.06] bg-white/85"
           }`}
         >
           <input
@@ -770,25 +1170,29 @@ export function AiTitanView({
             onChange={(e) => setInput(e.target.value)}
             placeholder={
               isKu
-                ? "بڵێ چیت خوارد یان داوای گۆڕینی هەر ڕێکخستنێک بکە..."
-                : "Report a meal/drink or ask Doctor to change any setting..."
+                ? "نامەکەت لێرە بنووسە..."
+                : isAr
+                  ? "اكتب رسالتك هنا..."
+                  : "Message Doctor AI..."
             }
             aria-label={isKu ? "نامە بۆ دکتۆر" : "Message Doctor"}
-            className={`flex-1 rounded-full px-5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#6CE52B] ${
+            className={`flex-1 min-w-0 w-full rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#6CE52B] ${
               isDarkTier
                 ? "bg-white/10 text-white placeholder:text-white/45"
-                : "bg-white text-[#0B0D0C] placeholder:text-[#0B0D0C]/45 shadow-inner border border-black/[0.06]"
+                : "bg-[#F4F6F4] text-[#0B0D0C] placeholder:text-[#0B0D0C]/45 border border-black/[0.08]"
             }`}
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
             aria-label={isKu ? "ناردن" : "Send message"}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#6CE52B] text-[#0B0D0C] hover:scale-105 disabled:opacity-50 transition-transform cursor-pointer"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0B0D0C] px-3.5 text-xs font-extrabold text-[#6CE52B] border border-[#6CE52B]/45 hover:bg-[#1A201D] disabled:opacity-75 transition cursor-pointer"
           >
-            <Send className="h-4 w-4" />
+            <Send className="h-4 w-4 shrink-0" />
+            <span>{isAr ? "إرسال" : isKu ? "ناردن" : "Send"}</span>
           </button>
         </form>
+      </div>
       </div>
     </div>
   );

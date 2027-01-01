@@ -26,7 +26,7 @@ import { apiFetch } from "../utils/apiClient";
 import type {
   AppLanguage,
   FeatureItem,
-  GogginsPackageConfig,
+  MembershipPackageConfig,
   NavTab,
   PaymentMethodConfig,
   PaymentMethodId,
@@ -43,7 +43,7 @@ interface FeaturesCommunityVipViewProps {
   isPro: boolean;
   liteTrialUsed?: boolean;
   gogginsTrialUsed?: boolean;
-  packages?: GogginsPackageConfig[];
+  packages?: MembershipPackageConfig[];
   paymentMethods?: PaymentMethodConfig[];
   promoBanner?: PromoBannerConfig;
   onNavigateTab: (tab: NavTab) => void;
@@ -53,7 +53,7 @@ interface FeaturesCommunityVipViewProps {
   onTogglePro?: () => void;
 }
 
-const FALLBACK_PACKAGES: GogginsPackageConfig[] = [
+const FALLBACK_PACKAGES: MembershipPackageConfig[] = [
   {
     id: "pkg_lite",
     titleKu: "پاکێجی لایت (Lite)",
@@ -91,16 +91,16 @@ const FALLBACK_PACKAGES: GogginsPackageConfig[] = [
     enabledMethods: ["fib", "fastpay", "zaincash", "asiahawala"],
   },
   {
-    id: "pkg_goggins",
-    titleKu: "پاکێجی دەیڤد گۆگێنس (Iron)",
-    subtitleKu: "٧ ڕۆژ تاقیکردنەوەی بێبەرامبەر · ١ جار",
-    tier: "goggins",
+    id: "pkg_vip",
+    titleKu: "پاکێجی کیتۆ VIP",
+    subtitleKu: "هەموو تایبەتمەندییەکان + یارمەتیی ئەولەویەت",
+    tier: "vip",
     durationDays: 30,
-    priceIqd: 18000,
+    priceIqd: 22000,
     featuresKu: [
-      "هەموو ١٠٠ + ١٠٧ تایبەتمەندیی سەربازی",
-      "لێدەری میوزیک/قورئان لە پاشبنەما و قوفڵی شاشە",
-      "ڕاهێنەری Drill Sergeant و چالنجی 4x4x48",
+      "سکانەری تێکەڵاوی خواردن بێ سنوور",
+      "مێژووی هەموو گفتوگۆکانی دکتۆر AI",
+      "ڕووکاری VIPی زێڕین و پشتگیریی خێرا",
     ],
     discountActive: true,
     discountType: "percent",
@@ -174,7 +174,7 @@ export function FeaturesCommunityVipView({
     });
   }, [fQuery, fCat]);
 
-  const computeFinalPrice = (pkg: GogginsPackageConfig) => computePackageSubtotal(pkg).subtotal;
+  const computeFinalPrice = (pkg: MembershipPackageConfig) => computePackageSubtotal(pkg).subtotal;
 
   const discountErrorText = (reason: DiscountErrorReason | null): string => {
     switch (reason) {
@@ -471,35 +471,42 @@ export function FeaturesCommunityVipView({
           </button>
         </div>
 
-        <div className="rounded-[2rem] bg-gradient-to-br from-[#0B0D0C] to-[#241A09] text-white p-6 border border-[#F5C451]/40 flex flex-col justify-between gap-4">
+        <div className="rounded-[2rem] bg-[#000000] text-white p-6 border border-red-500/45 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
-            <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#F5C451]">
-              <Flame className="h-3.5 w-3.5" />
+            <p className="font-mono text-[11px] font-bold text-red-400">
               {isKu ? "تاقیکردنەوەی ١ جار · گۆگێنس" : isAr ? "تجربة مرة واحدة · غوغينز" : "1-TIME TRIAL · GOGGINS"}
             </p>
             <h3 className="font-display-kf text-xl font-extrabold">
-              {isKu ? "٧ ڕۆژ دەیڤد گۆگێنس بێبەرامبەر" : isAr ? "7 أيام وضع غوغينز مجاناً" : "7 Days Goggins Free Trial"}
+              {isKu ? "٧ ڕۆژ بەشی گۆگێنس بێبەرامبەر" : isAr ? "7 أيام قسم غوغينز مجاناً" : "7 Days Goggins OS Free Trial"}
             </h3>
             <p className="text-xs text-white/70">
               {isKu
-                ? "١٠٠+١٠٧ تایبەتمەندیی سەربازی و لێدەری میوزیک/قورئان لە پاشبنەما."
-                : "Try all 100+107 tactical features and background audio free for 7 days."}
+                ? "هەموو ٥٠ ئامرازەکەی گۆگێنس، ڕاهێنەری AI، کامێرای فۆڕم، گرووپی Squad و ڕاپۆرتی Uncommon بۆ ٧ ڕۆژ."
+                : "Unlock all 50 Goggins tools, AI Coach, Camera Form, Squad & Uncommon report free for 7 days."}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={gogginsTrialUsed}
-            onClick={onClaimGogginsTrial}
-            className="rounded-full bg-[#F5C451] px-5 py-2.5 text-xs font-black text-[#1A0E04] disabled:opacity-40 cursor-pointer"
-          >
-            {gogginsTrialUsed
-              ? isKu
-                ? "پێشتر بەکارهێنراوە ✓"
-                : "Already Used ✓"
-              : isKu
-                ? "تاقیکردنەوەی گۆگێنس (٧ ڕۆژ)"
-                : "Claim 7-Day Goggins Trial"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={gogginsTrialUsed}
+              onClick={() => {
+                onClaimGogginsTrial?.();
+                onNavigateTab("goggins");
+              }}
+              className="rounded-full bg-red-600 px-5 py-2.5 text-xs font-black text-white disabled:opacity-45 cursor-pointer"
+            >
+              {gogginsTrialUsed
+                ? isKu ? "پێشتر بەکارهێنراوە ✓" : "Already Used ✓"
+                : isKu ? "چالاککردنی ٧ ڕۆژ گۆگێنس" : "Claim 7-Day Goggins Trial"}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("goggins")}
+              className="rounded-full border border-white/25 px-4 py-2.5 text-xs font-bold text-white hover:border-white/60 cursor-pointer"
+            >
+              {isKu ? "چوون بۆ گۆگێنس" : "Open Goggins"}
+            </button>
+          </div>
         </div>
       </div>
 

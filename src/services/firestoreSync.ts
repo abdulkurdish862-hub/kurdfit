@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -14,17 +15,19 @@ import {
   writeBatch,
   type FieldValue,
   type Timestamp,
+  type Unsubscribe,
 } from "firebase/firestore";
-import { db, handleFirestoreError, OperationType } from "../firebase";
+import { db, handleFirestoreError, isFirestoreOfflineError, OperationType } from "../firebase";
 import { ADMIN_EMAIL } from "../utils/authSecurity";
 import { DEFAULT_REWARD_STATE } from "../utils/dailyReward";
+import { detectDeviceLabel, isUserOnlineNow } from "../utils/dailyRollover";
 import type {
   AccessibilitySettings,
+  AdminLiveUserRecord,
   AppLanguage,
   AppNotificationItem,
+  DailyLogEntry,
   DailyRewardState,
-  FearEntry,
-  GogginsCookie,
   KurdishDialect,
   MealEntry,
   ProjectLinkItem,
@@ -118,7 +121,7 @@ function sanitizeProfileFields(profile: UserProfile, meta: ProfileMetaState) {
     waterMl: clampNum(meta.waterMl, 0, 0, 25000),
     ketoneMmol: clampNum(meta.ketoneMmol, 0, 0, 20),
     glucoseMgDl: clampNum(meta.glucoseMgDl, 0, 0, 600),
-    penaltyPushups: clampNum(meta.penaltyPushups, 0, 0, 100000),
+    penaltyPushups: clampNum(meta.penaltyPushups ?? 0, 0, 0, 100000),
     language: oneOf(meta.language, VALID_LANGUAGES, "ku"),
     dialect: oneOf(meta.dialect, VALID_DIALECTS, "sorani"),
     fontScale: oneOf(meta.accessibility.fontScale, VALID_FONT_SCALES, "normal"),
@@ -137,34 +140,52 @@ function sanitizeProfileFields(profile: UserProfile, meta: ProfileMetaState) {
     liteTrialUntilIso: sanitizeOptStr(profile.liteTrialUntilIso, 40),
     gogginsTrialUsed: Boolean(profile.gogginsTrialUsed),
     gogginsTrialUntilIso: sanitizeOptStr(profile.gogginsTrialUntilIso, 40),
+    activeDateKey: sanitizeOptStr(meta.activeDateKey ?? profile.activeDateKey, 12),
+    isOnline: typeof meta.isOnline === "boolean" ? meta.isOnline : undefined,
+    lastSeenIso: sanitizeOptStr(meta.lastSeenIso ?? profile.lastSeenIso, 40),
+    deviceLabel: sanitizeOptStr(meta.deviceLabel ?? profile.deviceLabel, 60),
+    todayCalories:
+      typeof meta.todayCalories === "number"
+        ? clampNum(Math.round(meta.todayCalories), 0, 0, 25000)
+        : undefined,
+    todayNetCarbsG:
+      typeof meta.todayNetCarbsG === "number"
+        ? clampNum(Math.round(meta.todayNetCarbsG * 10) / 10, 0, 0, 2000)
+        : undefined,
   };
 }
 
 export interface HydratedWorkspaceData {
   profile: UserProfile;
   meals: MealEntry[];
-  cookies: GogginsCookie[];
-  fears: FearEntry[];
+  dailyLogs: DailyLogEntry[];
   rewardState: DailyRewardState;
   waterMl: number;
   ketoneMmol: number;
   glucoseMgDl: number;
-  penaltyPushups: number;
+  penaltyPushups?: number;
   language: AppLanguage;
   dialect: KurdishDialect;
   accessibility: AccessibilitySettings;
   readNotificationIds: string[];
+  activeDateKey?: string | null;
 }
 
 export interface ProfileMetaState {
   waterMl: number;
   ketoneMmol: number;
   glucoseMgDl: number;
-  penaltyPushups: number;
+  penaltyPushups?: number;
   language: AppLanguage;
   dialect: KurdishDialect;
   accessibility: AccessibilitySettings;
   readNotificationIds: string[];
+  activeDateKey?: string | null;
+  isOnline?: boolean;
+  lastSeenIso?: string | null;
+  deviceLabel?: string | null;
+  todayCalories?: number;
+  todayNetCarbsG?: number;
 }
 
 function buildProfilePayload(
@@ -200,10 +221,23 @@ export async function ensureUserWorkspace(
   const userPath = `users/${uid}`;
   const userRef = doc(db, "users", uid);
   let snap;
-  try {
-    snap = await getDoc(userRef);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      snap = await getDoc(userRef);
+      break;
+    } catch (error) {
+      if (isFirestoreOfflineError(error)) {
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1800));
+          continue;
+        }
+        throw new Error("FIRESTORE_OFFLINE: Could not reach Cloud Firestore backend.");
+      }
+      handleFirestoreError(error, OperationType.GET, userPath);
+    }
+  }
+  if (!snap) {
+    throw new Error("FIRESTORE_OFFLINE: Could not reach Cloud Firestore backend.");
   }
 
   let profile: UserProfile = fallbackProfile;
@@ -254,9 +288,14 @@ export async function ensureUserWorkspace(
       liteTrialUntilIso: typeof d.liteTrialUntilIso === "string" ? d.liteTrialUntilIso : null,
       gogginsTrialUsed: Boolean(d.gogginsTrialUsed),
       gogginsTrialUntilIso: typeof d.gogginsTrialUntilIso === "string" ? d.gogginsTrialUntilIso : null,
-      gogginsPaidUntilIso: typeof d.gogginsPaidUntilIso === "string" ? d.gogginsPaidUntilIso : null,
       bannedUntilIso: typeof d.bannedUntilIso === "string" ? d.bannedUntilIso : null,
       banReason: typeof d.banReason === "string" ? d.banReason : undefined,
+      activeDateKey: typeof d.activeDateKey === "string" ? d.activeDateKey : null,
+      isOnline: typeof d.isOnline === "boolean" ? d.isOnline : undefined,
+      lastSeenIso: typeof d.lastSeenIso === "string" ? d.lastSeenIso : null,
+      deviceLabel: typeof d.deviceLabel === "string" ? d.deviceLabel : null,
+      todayCalories: typeof d.todayCalories === "number" ? d.todayCalories : undefined,
+      todayNetCarbsG: typeof d.todayNetCarbsG === "number" ? d.todayNetCarbsG : undefined,
     };
     meta = {
       waterMl: Number(d.waterMl ?? 0),
@@ -273,6 +312,7 @@ export async function ensureUserWorkspace(
       readNotificationIds: Array.isArray(d.readNotificationIds)
         ? d.readNotificationIds.filter((x: unknown): x is string => typeof x === "string").slice(0, 100)
         : [],
+      activeDateKey: typeof d.activeDateKey === "string" ? d.activeDateKey : null,
     };
   }
 
@@ -280,7 +320,7 @@ export async function ensureUserWorkspace(
   const mealsPath = `users/${uid}/meals`;
   let meals: MealEntry[] = [];
   try {
-    const q = query(collection(db, "users", uid, "meals"), where("ownerId", "==", uid), limit(50));
+    const q = query(collection(db, "users", uid, "meals"), where("ownerId", "==", uid), limit(200));
     const ms = await getDocs(q);
     meals = ms.docs.map((docSnap) => {
       const m = docSnap.data();
@@ -299,37 +339,6 @@ export async function ensureUserWorkspace(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, mealsPath);
-  }
-
-  const cookiesPath = `users/${uid}/cookies`;
-  let cookies: GogginsCookie[] = [];
-  try {
-    const q = query(collection(db, "users", uid, "cookies"), where("ownerId", "==", uid), limit(50));
-    const cs = await getDocs(q);
-    cookies = cs.docs.map((docSnap) => {
-      const c = docSnap.data();
-      return { id: docSnap.id, title: String(c.title || ""), date: String(c.date || "") };
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, cookiesPath);
-  }
-
-  const fearsPath = `users/${uid}/fears`;
-  let fears: FearEntry[] = [];
-  try {
-    const q = query(collection(db, "users", uid, "fears"), where("ownerId", "==", uid), limit(50));
-    const fs = await getDocs(q);
-    fears = fs.docs.map((docSnap) => {
-      const f = docSnap.data();
-      return {
-        id: docSnap.id,
-        fear: String(f.fear || ""),
-        counterAction: String(f.counterAction || ""),
-        completed: Boolean(f.completed),
-      };
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, fearsPath);
   }
 
   const rewardPath = `users/${uid}/rewards/daily`;
@@ -353,7 +362,42 @@ export async function ensureUserWorkspace(
     handleFirestoreError(error, OperationType.GET, rewardPath);
   }
 
-  return { profile, meals, cookies, fears, rewardState, ...meta };
+  // Load archived daily history logs (bounded)
+  let dailyLogs: DailyLogEntry[] = [];
+  try {
+    const dlQuery = query(
+      collection(db, "users", uid, "dailyLogs"),
+      where("ownerId", "==", uid),
+      limit(90)
+    );
+    const dls = await getDocs(dlQuery);
+    dailyLogs = dls.docs
+      .map((docSnap) => {
+        const x = docSnap.data();
+        return {
+          dateKey: String(x.dateKey || docSnap.id),
+          caloriesEaten: Number(x.caloriesEaten) || 0,
+          calorieGoal: Number(x.calorieGoal) || 0,
+          caloriesRemaining: Number(x.caloriesRemaining) || 0,
+          proteinG: Number(x.proteinG) || 0,
+          fatG: Number(x.fatG) || 0,
+          netCarbsG: Number(x.netCarbsG) || 0,
+          netCarbLimitG: Number(x.netCarbLimitG) || 0,
+          waterMl: Number(x.waterMl) || 0,
+          ketoneMmol: Number(x.ketoneMmol) || 0,
+          glucoseMgDl: Number(x.glucoseMgDl) || 0,
+          mealsCount: Number(x.mealsCount) || 0,
+          mealsSummary: String(x.mealsSummary || ""),
+          savedAtIso: String(x.savedAtIso || new Date().toISOString()),
+        };
+      })
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+  } catch (error) {
+    // Do not block workspace hydration if newly-deployed dailyLogs rules are still propagating
+    console.warn("Could not load dailyLogs:", error);
+  }
+
+  return { profile, meals, dailyLogs, rewardState, ...meta };
 }
 
 const ALLOWED_PROFILE_KEYS = new Set([
@@ -402,6 +446,12 @@ const ALLOWED_PROFILE_KEYS = new Set([
   "gogginsPaidUntilIso",
   "bannedUntilIso",
   "banReason",
+  "activeDateKey",
+  "isOnline",
+  "lastSeenIso",
+  "deviceLabel",
+  "todayCalories",
+  "todayNetCarbsG",
   "createdAt",
   "updatedAt",
 ]);
@@ -478,7 +528,7 @@ function collectProfileRuleDiagnostics(
     (k) => k !== "updatedAt" && !(k in merged)
   );
   const badTypes: string[] = [];
-  if (typeof existing.ownerId !== "string" || existing.ownerId !== uid) {
+  if (typeof existing.ownerId !== "string" || existing.ownerId !== uid || !SAFE_ID_RE.test(existing.ownerId)) {
     badTypes.push(`ownerId:${typeof existing.ownerId}:matches=${existing.ownerId === uid}`);
   }
   if (typeof existing.role !== "string" || !["user", "admin"].includes(existing.role)) {
@@ -490,10 +540,36 @@ function collectProfileRuleDiagnostics(
   if (!isFirestoreTimestampLike(existing.createdAt)) {
     badTypes.push(`createdAt:${typeof existing.createdAt}`);
   }
-  for (const optKey of ["gogginsPaidUntilIso", "bannedUntilIso", "banReason"] as const) {
-    if (optKey in existing && existing[optKey] !== null) {
-      const val = existing[optKey];
-      const maxLen = optKey === "banReason" ? 200 : 40;
+  for (const optBoolKey of ["liteTrialUsed", "gogginsTrialUsed"] as const) {
+    if (optBoolKey in merged && merged[optBoolKey] !== null && typeof merged[optBoolKey] !== "boolean") {
+      badTypes.push(`${optBoolKey}:${typeof merged[optBoolKey]}`);
+    }
+  }
+  if (
+    "readNotificationIds" in merged &&
+    merged.readNotificationIds !== null &&
+    (!Array.isArray(merged.readNotificationIds) ||
+      merged.readNotificationIds.length > 100 ||
+      (merged.readNotificationIds.length > 0 && typeof merged.readNotificationIds[0] !== "string"))
+  ) {
+    badTypes.push(
+      `readNotificationIds:${Array.isArray(merged.readNotificationIds) ? `len=${merged.readNotificationIds.length}` : typeof merged.readNotificationIds}`
+    );
+  }
+  for (const optKey of [
+    "freeProUntilIso",
+    "bio",
+    "avatarDataUrl",
+    "liteTrialUntilIso",
+    "gogginsTrialUntilIso",
+    "gogginsPaidUntilIso",
+    "bannedUntilIso",
+    "banReason",
+  ] as const) {
+    if (optKey in merged && merged[optKey] !== null) {
+      const val = merged[optKey];
+      const maxLen =
+        optKey === "banReason" ? 200 : optKey === "bio" ? 280 : optKey === "avatarDataUrl" ? 650000 : 40;
       if (typeof val !== "string" || val.length > maxLen) {
         badTypes.push(`${optKey}:${typeof val}:len=${typeof val === "string" ? val.length : -1}`);
       }
@@ -538,6 +614,7 @@ export async function updateProfileDoc(
   let changedCount = 0;
 
   for (const [key, nextVal] of Object.entries(desired)) {
+    if (nextVal === undefined) continue;
     const hasExisting = Object.prototype.hasOwnProperty.call(existing, key);
     const prevVal = hasExisting ? existing[key] : undefined;
     // Skip adding null for optional fields that are absent on the existing document
@@ -546,6 +623,24 @@ export async function updateProfileDoc(
       patch[key] = nextVal;
       changedCount += 1;
     }
+  }
+
+  // Heal invalid optional Goggins trial fields left behind on existing documents
+  if (
+    Object.prototype.hasOwnProperty.call(existing, "gogginsTrialUsed") &&
+    existing.gogginsTrialUsed !== null &&
+    typeof existing.gogginsTrialUsed !== "boolean"
+  ) {
+    patch.gogginsTrialUsed = Boolean(existing.gogginsTrialUsed);
+    changedCount += 1;
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(existing, "gogginsTrialUntilIso") &&
+    existing.gogginsTrialUntilIso !== null &&
+    (typeof existing.gogginsTrialUntilIso !== "string" || existing.gogginsTrialUntilIso.length > 40)
+  ) {
+    patch.gogginsTrialUntilIso = null;
+    changedCount += 1;
   }
 
   // Self-heal deprecated legacy keys so strict hasOnly schema checks pass
@@ -610,66 +705,6 @@ export async function deleteMealDoc(uid: string, mealId: string): Promise<void> 
     await deleteDoc(doc(db, "users", uid, "meals", id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function addCookieDoc(uid: string, cookie: GogginsCookie): Promise<void> {
-  const id = sanitizeId(cookie.id, "ck");
-  const path = `users/${uid}/cookies/${id}`;
-  try {
-    await setDoc(doc(db, "users", uid, "cookies", id), {
-      ownerId: uid,
-      title: clampStr(cookie.title, "Victory", 180),
-      date: clampStr(cookie.date, new Date().toISOString().slice(0, 10), 20),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function deleteCookieDoc(uid: string, cookieId: string): Promise<void> {
-  const id = sanitizeId(cookieId, "ck");
-  const path = `users/${uid}/cookies/${id}`;
-  try {
-    await deleteDoc(doc(db, "users", uid, "cookies", id));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function addFearDoc(uid: string, fear: FearEntry): Promise<void> {
-  const id = sanitizeId(fear.id, "fr");
-  const path = `users/${uid}/fears/${id}`;
-  try {
-    await setDoc(doc(db, "users", uid, "fears", id), {
-      ownerId: uid,
-      fear: clampStr(fear.fear, "Challenge", 220),
-      counterAction: clampStr(fear.counterAction, "Execute", 220),
-      completed: Boolean(fear.completed),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function updateFearCompletedDoc(
-  uid: string,
-  fearId: string,
-  completed: boolean
-): Promise<void> {
-  const id = sanitizeId(fearId, "fr");
-  const path = `users/${uid}/fears/${id}`;
-  try {
-    await updateDoc(doc(db, "users", uid, "fears", id), {
-      completed: Boolean(completed),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -917,4 +952,169 @@ export async function broadcastNotificationAdmin(
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
+
+export async function saveDailyLogDoc(uid: string, entry: DailyLogEntry): Promise<void> {
+  const dateKey = entry.dateKey.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+  const path = `users/${uid}/dailyLogs/${dateKey}`;
+  const ref = doc(db, "users", uid, "dailyLogs", dateKey);
+  try {
+    const existing = await getDoc(ref);
+    const payload = {
+      ownerId: uid,
+      dateKey,
+      caloriesEaten: clampNum(Math.round(entry.caloriesEaten), 0, 0, 25000),
+      calorieGoal: clampNum(Math.round(entry.calorieGoal), 0, 0, 25000),
+      caloriesRemaining: clampNum(Math.round(entry.caloriesRemaining), 0, -25000, 25000),
+      proteinG: clampNum(Math.round(entry.proteinG * 10) / 10, 0, 0, 2000),
+      fatG: clampNum(Math.round(entry.fatG * 10) / 10, 0, 0, 2000),
+      netCarbsG: clampNum(Math.round(entry.netCarbsG * 10) / 10, 0, 0, 2000),
+      netCarbLimitG: clampNum(Math.round(entry.netCarbLimitG), 0, 0, 1000),
+      waterMl: clampNum(Math.round(entry.waterMl), 0, 0, 30000),
+      ketoneMmol: clampNum(Math.round(entry.ketoneMmol * 10) / 10, 0, 0, 25),
+      glucoseMgDl: clampNum(Math.round(entry.glucoseMgDl), 0, 0, 700),
+      mealsCount: clampNum(Math.round(entry.mealsCount), 0, 0, 200),
+      mealsSummary: String(entry.mealsSummary || "").slice(0, 260),
+      savedAtIso: clampStr(entry.savedAtIso, new Date().toISOString(), 40),
+      updatedAt: serverTimestamp(),
+    };
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        caloriesEaten: payload.caloriesEaten,
+        calorieGoal: payload.calorieGoal,
+        caloriesRemaining: payload.caloriesRemaining,
+        proteinG: payload.proteinG,
+        fatG: payload.fatG,
+        netCarbsG: payload.netCarbsG,
+        netCarbLimitG: payload.netCarbLimitG,
+        waterMl: payload.waterMl,
+        ketoneMmol: payload.ketoneMmol,
+        glucoseMgDl: payload.glucoseMgDl,
+        mealsCount: payload.mealsCount,
+        mealsSummary: payload.mealsSummary,
+        savedAtIso: payload.savedAtIso,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      console.warn("[KurdFit] Offline: daily log queued locally for", dateKey);
+      return;
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function clearMealsDocs(uid: string, mealIds: string[]): Promise<void> {
+  if (!mealIds.length) return;
+  try {
+    for (let i = 0; i < mealIds.length; i += 100) {
+      const chunk = mealIds.slice(i, i + 100);
+      const batch = writeBatch(db);
+      chunk.forEach((rawId) => {
+        const id = sanitizeId(rawId, "meal");
+        batch.delete(doc(db, "users", uid, "meals", id));
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) return;
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}/meals`);
+  }
+}
+
+export async function sendPresenceHeartbeat(
+  uid: string,
+  payload: {
+    isOnline: boolean;
+    todayCalories?: number;
+    todayNetCarbsG?: number;
+    waterMl?: number;
+    activeDateKey?: string;
+  }
+): Promise<void> {
+  const ref = doc(db, "users", uid);
+  const patch: Record<string, unknown> = {
+    isOnline: Boolean(payload.isOnline),
+    lastSeenIso: new Date().toISOString(),
+    deviceLabel: detectDeviceLabel(),
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof payload.todayCalories === "number") {
+    patch.todayCalories = clampNum(Math.round(payload.todayCalories), 0, 0, 25000);
+  }
+  if (typeof payload.todayNetCarbsG === "number") {
+    patch.todayNetCarbsG = clampNum(Math.round(payload.todayNetCarbsG * 10) / 10, 0, 0, 2000);
+  }
+  if (typeof payload.waterMl === "number") {
+    patch.waterMl = clampNum(Math.round(payload.waterMl), 0, 0, 25000);
+  }
+  if (payload.activeDateKey && /^\d{4}-\d{2}-\d{2}$/.test(payload.activeDateKey)) {
+    patch.activeDateKey = payload.activeDateKey;
+  }
+  try {
+    await updateDoc(ref, patch);
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) return;
+    // Non-fatal background heartbeat: log warning only
+    console.warn("[KurdFit] Presence heartbeat skipped:", error);
+  }
+}
+
+export function subscribeAdminUsersLive(
+  onUsers: (users: AdminLiveUserRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, "users"), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const nowMs = Date.now();
+      const mapped: AdminLiveUserRecord[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data();
+        const lastSeenIso = typeof d.lastSeenIso === "string" ? d.lastSeenIso : null;
+        const explicitOnline = typeof d.isOnline === "boolean" ? d.isOnline : undefined;
+        return {
+          uid: docSnap.id,
+          name: typeof d.name === "string" ? d.name : "ئەندام",
+          email: typeof d.email === "string" ? d.email : "",
+          role: d.role === "admin" ? "admin" : "user",
+          tier: oneOf(d.tier, VALID_TIERS, "standard"),
+          isPro: Boolean(d.isPro),
+          onboardingComplete: Boolean(d.onboardingComplete),
+          isOnline: isUserOnlineNow(lastSeenIso, explicitOnline, nowMs),
+          lastSeenIso,
+          deviceLabel: typeof d.deviceLabel === "string" && d.deviceLabel ? d.deviceLabel : "Web",
+          todayCalories: Number(d.todayCalories ?? 0),
+          dailyCalorieGoal: Number(d.dailyCalorieGoal ?? 2000),
+          todayNetCarbsG: Number(d.todayNetCarbsG ?? 0),
+          waterMl: Number(d.waterMl ?? 0),
+          streakDays: Number(d.streakDays ?? 0),
+          xp: Number(d.xp ?? 0),
+          bannedUntilIso: typeof d.bannedUntilIso === "string" ? d.bannedUntilIso : null,
+          banReason: typeof d.banReason === "string" ? d.banReason : undefined,
+          goal: oneOf(d.goal, VALID_GOALS, "keto_cut"),
+          age: Number(d.age ?? 0),
+          weightKg: Number(d.weightKg ?? 0),
+          targetWeightKg: Number(d.targetWeightKg ?? 0),
+        };
+      });
+      mapped.sort((a, b) => {
+        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+        return Date.parse(b.lastSeenIso || "0") - Date.parse(a.lastSeenIso || "0");
+      });
+      onUsers(mapped);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else console.warn("[KurdFit] Live admin users listener error:", error);
+    }
+  );
+}
+
 

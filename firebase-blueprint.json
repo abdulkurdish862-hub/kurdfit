@@ -50,6 +50,12 @@
         "gogginsPaidUntilIso": { "type": "string", "maxLength": 40 },
         "bannedUntilIso": { "type": "string", "maxLength": 40 },
         "banReason": { "type": "string", "maxLength": 200 },
+        "activeDateKey": { "type": "string", "maxLength": 12 },
+        "isOnline": { "type": "boolean" },
+        "lastSeenIso": { "type": "string", "maxLength": 40 },
+        "deviceLabel": { "type": "string", "maxLength": 60 },
+        "todayCalories": { "type": "number" },
+        "todayNetCarbsG": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -84,6 +90,36 @@
       "required": [
         "ownerId", "nameKu", "nameEn", "slot", "calories", "proteinG", "fatG",
         "netCarbsG", "isKeto", "timestamp", "createdAt", "updatedAt"
+      ]
+    },
+    "DailyLogDoc": {
+      "title": "Daily Nutrition History Log",
+      "description": "Archived 24-hour snapshot of calories, macros, water, and biomarkers for a completed calendar day.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 12 },
+        "caloriesEaten": { "type": "number" },
+        "calorieGoal": { "type": "number" },
+        "caloriesRemaining": { "type": "number" },
+        "proteinG": { "type": "number" },
+        "fatG": { "type": "number" },
+        "netCarbsG": { "type": "number" },
+        "netCarbLimitG": { "type": "number" },
+        "waterMl": { "type": "number" },
+        "ketoneMmol": { "type": "number" },
+        "glucoseMgDl": { "type": "number" },
+        "mealsCount": { "type": "number" },
+        "mealsSummary": { "type": "string", "maxLength": 260 },
+        "savedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "dateKey", "caloriesEaten", "calorieGoal", "caloriesRemaining",
+        "proteinG", "fatG", "netCarbsG", "netCarbLimitG", "waterMl",
+        "ketoneMmol", "glucoseMgDl", "mealsCount", "mealsSummary",
+        "savedAtIso", "createdAt", "updatedAt"
       ]
     },
     "CookieDoc": {
@@ -174,6 +210,10 @@
     "/users/{userId}/meals/{mealId}": {
       "schema": { "$ref": "MealDoc" },
       "description": "Meals logged by the owning user."
+    },
+    "/users/{userId}/dailyLogs/{dateKey}": {
+      "schema": { "$ref": "DailyLogDoc" },
+      "description": "Archived daily nutrition and hydration logs saved automatically after each 24-hour reset."
     },
     "/users/{userId}/cookies/{cookieId}": {
       "schema": { "$ref": "CookieDoc" },

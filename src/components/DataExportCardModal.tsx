@@ -3,8 +3,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Download, FileImage, X } from "lucide-react";
 import type {
   AppLanguage,
-  FearEntry,
-  GogginsCookie,
   KurdishDialect,
   MealEntry,
   UserProfile,
@@ -25,8 +23,6 @@ interface DataExportCardModalProps {
   waterMl: number;
   ketoneMmol: number;
   glucoseMgDl: number;
-  cookies: GogginsCookie[];
-  fears: FearEntry[];
   onClose: () => void;
 }
 
@@ -64,8 +60,6 @@ export function DataExportCardModal({
   waterMl,
   ketoneMmol,
   glucoseMgDl,
-  cookies,
-  fears,
   onClose,
 }: DataExportCardModalProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -190,12 +184,12 @@ export function DataExportCardModal({
       ctx.fillText(c.goal, cx + 22, 536);
     });
 
-    // 5. Hydration, Biometrics & Goggins Strip
+    // 5. Hydration & Biometrics Strip
     const bioCards = [
       { label: "WATER · ئاو", val: `${waterMl} / ${profile.dailyWaterGoalMl} ml`, accent: "#22D3EE" },
       { label: "KETONES · کیتۆن", val: `${ketoneMmol.toFixed(1)} mmol/L`, accent: "#6CE52B" },
       { label: "GLUCOSE · شەکر", val: `${glucoseMgDl} mg/dL · GKI ${gki}`, accent: "#F5C451" },
-      { label: "GOGGINS · گۆگینز", val: `${cookies.length} Cookies · ${fears.length} Fears`, accent: "#FB7185" },
+      { label: "STREAK · زنجیرە", val: `${profile.streakDays} Days · ${profile.xp} XP`, accent: "#6CE52B" },
     ];
     const bw = (W - 152 - 36) / 2;
     bioCards.forEach((b, idx) => {
@@ -312,8 +306,6 @@ export function DataExportCardModal({
     ketoneMmol,
     glucoseMgDl,
     gki,
-    cookies.length,
-    fears.length,
     levelInfo.level,
   ]);
 

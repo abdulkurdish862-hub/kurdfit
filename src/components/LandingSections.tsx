@@ -21,6 +21,10 @@ import {
   ArrowLeft,
   Shield,
   Users,
+  Skull,
+  Target,
+  Timer,
+  Trophy,
 } from "lucide-react";
 import { ASSETS } from "../data/assets";
 import {
@@ -35,7 +39,7 @@ import type { AppLanguage, ProjectLinkItem, SocialLinkItem } from "../types/kurd
 
 interface LandingSectionsProps {
   language: AppLanguage;
-  onEnterApp: (initialTab?: "dashboard" | "ai" | "foods" | "goggins" | "vip") => void;
+  onEnterApp: (initialTab?: "dashboard" | "ai" | "foods" | "workout" | "goggins" | "vip") => void;
   onAddWater: () => void;
   totalCalories: number;
   totalProteinG: number;
@@ -353,11 +357,11 @@ export function LandingSections({
             </p>
             <button
               type="button"
-              onClick={() => onEnterApp("goggins")}
+              onClick={() => onEnterApp("workout")}
               className="inline-flex items-center gap-2 rounded-full bg-[#F4F6F4] px-6 py-3 text-sm font-bold text-[#0B0D0C] hover:bg-[#6CE52B] transition-colors cursor-pointer"
             >
               <Users className="h-4 w-4" />
-              <span>{isKu ? "چالنجەکانی دۆخی گۆگینز" : "Explore Goggins Mode"}</span>
+              <span>{isKu ? "بەشی وەرزش و گوگڵ ماپس" : "Explore Workout & Maps"}</span>
             </button>
           </motion.div>
         </div>
@@ -492,6 +496,89 @@ export function LandingSections({
                 </span>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* STANDALONE JET-BLACK GOGGINS SPOTLIGHT SECTION */}
+      <section id="goggins" className="w-full bg-[#000000] text-white py-20 lg:py-28 border-y border-white/10">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8 space-y-10">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="space-y-4 max-w-2xl">
+              <div className="inline-flex items-center gap-2 rounded-full bg-red-600/20 border border-red-500/40 px-4 py-1 text-xs font-black tracking-widest uppercase text-red-400">
+                <Skull className="h-3.5 w-3.5" />
+                <span>{isKu ? "تابی تایبەت و سەربەخۆی ڕەش" : "STANDALONE BLACK TAB"}</span>
+              </div>
+              <h2 className="font-display-kf text-[clamp(2.2rem,5vw,4rem)] font-black leading-[1.08] tracking-tight text-white [text-wrap:balance]">
+                {isKu
+                  ? "تابی Goggins — جیهانێکی تەواو ڕەش بۆ دیسیپلینی پۆڵایین."
+                  : "The Obsidian Goggins Tab — Zero Excuses."}
+              </h2>
+              <p className="text-base leading-relaxed text-white/70">
+                {isKu
+                  ? "لە ناو کورد فیتدا تابێکی گەورە و سەربەخۆمان بە ڕەنگی ڕەشی تەواو دروستکردووە کە تەنها بۆ ئەوەیە عەقڵت بەهێز بکات: قاپی کوکیی سەرکەوتنەکان، ڕووخاندنی ترسەکان، ئاوێنەی لێپرسینەوە، کاتژمێری ٤٠٪ و ئاوی سارد، و ڕاهێنەری ڕەقی Goggins AI."
+                  : "Inside Kurd Fit lives a massive, jet-black standalone tab engineered strictly for mental toughness: Cookie Jar, Fear Killer, Accountability Mirror, 40% Rule & Cold-Plunge Timer, and direct Drill Sergeant AI."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onEnterApp("goggins")}
+              className="shrink-0 inline-flex items-center gap-2 rounded-full bg-red-600 px-8 py-4 text-sm sm:text-base font-black text-white hover:bg-red-500 hover:scale-[1.03] transition cursor-pointer"
+            >
+              <Flame className="h-4 w-4" />
+              <span>{isKu ? "چوونە ناو تابی Goggins" : "Enter Black Goggins Tab"}</span>
+              <ArrowIcon className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              {
+                Icon: Trophy,
+                titleKu: "قاپی کوکی (Cookie Jar)",
+                titleEn: "Cookie Jar",
+                descKu: "سەرکەوتنە قورسەکانت پاشەکەوت بکە بۆ ساتە لاوازەکان.",
+                descEn: "Bank your hardest past victories for when your mind tries to quit.",
+                color: "text-amber-400",
+              },
+              {
+                Icon: Target,
+                titleKu: "ڕووخاندنی ترسەکان",
+                titleEn: "Fear Killer",
+                descKu: "ترسەکانت بنووسە و بە پلانی ڕاستەوخۆ تێکیان بشکێنە.",
+                descEn: "Log every fear alongside a direct counter-attack and mark it conquered.",
+                color: "text-red-500",
+              },
+              {
+                Icon: Shield,
+                titleKu: "ئاوێنەی لێپرسینەوە",
+                titleEn: "Accountability Mirror",
+                descKu: "ڕاستیی تاڵی ئامانجەکانت بە بێ درۆ لەگەڵ خۆتدا بنووسە.",
+                descEn: "Brutally honest daily standards with zero sugar-coating.",
+                color: "text-white",
+              },
+              {
+                Icon: Timer,
+                titleKu: "کاتژمێری ٤٠٪ و سارد",
+                titleEn: "40% & Cold-Plunge Timer",
+                descKu: "کاتژمێری بێوەستان بۆ ئاوی سارد، پلانک و خۆڕاگری.",
+                descEn: "Hold past the quit impulse with preset targets and audio finish alarm.",
+                color: "text-red-400",
+              },
+            ].map((item) => (
+              <div
+                key={item.titleEn}
+                className="rounded-[2rem] bg-[#090909] border border-white/12 p-6 space-y-3"
+              >
+                <item.Icon className={`h-6 w-6 ${item.color}`} />
+                <h3 className="font-display-kf text-lg font-black text-white">
+                  {isKu ? item.titleKu : item.titleEn}
+                </h3>
+                <p className="text-xs leading-relaxed text-white/60">
+                  {isKu ? item.descKu : item.descEn}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
       </section>

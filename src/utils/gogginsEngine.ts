@@ -1,429 +1,488 @@
-// Pure logic & complete catalogs for David Goggins Mode & Tactical Studio.
-// Includes age/level calibration, dual ranking systems, 13 camera exercises,
-// all 100 Goggins features, all 107 Tactical Studio features, 5 Brutal Truths,
-// 2 Hotel Workouts, and 3 Grit Stories.
+export type GogginsRankId =
+  | "civilian"
+  | "recruit"
+  | "warrior"
+  | "savage"
+  | "uncommon"
+  | "goggins_tier";
 
-export type GogginsLevel = "beginner" | "intermediate" | "advanced";
-export type GogginsGoal = "endurance" | "fat_loss" | "mental_strength";
-
-export interface GogginsAgeCalibration {
-  ageBracket: "13-17" | "18-35" | "36-49" | "50+";
+export interface GogginsRank {
+  id: GogginsRankId;
+  minScore: number;
   labelKu: string;
+  labelAr: string;
   labelEn: string;
-  intensityFactor: number;
-  restSeconds: number;
-  deloadEveryWeeks: number;
-  basePushupsTarget: number;
-  maxHeartRateHint: number;
-  safetyNoteKu: string;
-  briefingKu: string;
+  color: string;
 }
 
-export function getAgeCalibration(
-  ageRaw: number,
-  level: GogginsLevel = "intermediate",
-  goal: GogginsGoal = "mental_strength"
-): GogginsAgeCalibration {
-  const age = Math.max(13, Math.min(95, Math.round(ageRaw || 25)));
-  const levelFactor = level === "beginner" ? 0.7 : level === "advanced" ? 1.25 : 1.0;
-  const goalBonus = goal === "endurance" ? 1.1 : goal === "fat_loss" ? 1.05 : 1.0;
-  const maxHeartRateHint = Math.max(120, Math.round(208 - 0.7 * age));
+export const GOGGINS_RANKS: GogginsRank[] = [
+  { id: "civilian", minScore: 0, labelKu: "مەدەنی / تەمبەڵ", labelAr: "مدني", labelEn: "Civilian", color: "#9CA3AF" },
+  { id: "recruit", minScore: 250, labelKu: "سەربازی نوێ (Recruit)", labelAr: "مجند", labelEn: "Recruit", color: "#D4D4D8" },
+  { id: "warrior", minScore: 800, labelKu: "جەنگاوەر (Warrior)", labelAr: "محارب", labelEn: "Warrior", color: "#F59E0B" },
+  { id: "savage", minScore: 2000, labelKu: "دڕندە (Savage)", labelAr: "شرس", labelEn: "Savage", color: "#EF4444" },
+  { id: "uncommon", minScore: 4500, labelKu: "نائاسایی (Uncommon)", labelAr: "استثنائي", labelEn: "Uncommon", color: "#DC2626" },
+  { id: "goggins_tier", minScore: 8000, labelKu: "ئاستی گۆگێنس (Goggins Tier)", labelAr: "مستوى غوغينز", labelEn: "Goggins Tier", color: "#FFFFFF" },
+];
 
-  if (age <= 17) {
-    return {
-      ageBracket: "13-17",
-      labelKu: "گەنجی سەرەتایی (١٣–١٧ ساڵ)",
-      labelEn: "Youth Builder (13–17)",
-      intensityFactor: Math.round(0.7 * levelFactor * 100) / 100,
-      restSeconds: 75,
-      deloadEveryWeeks: 3,
-      basePushupsTarget: Math.round(45 * levelFactor * goalBonus),
-      maxHeartRateHint,
-      safetyNoteKu: "فۆرم پێش قورسایی و ژمارە؛ بەلانیکەم ٨–٩ کاتژمێر خەو و پشووی نێوان سێتەکان بپارێزە.",
-      briefingKu: "ئەمڕۆ بناغەی جەستە و مێشکت بە فۆرمی دروست و دیسپلینی ڕۆژانە دروست بکە!",
-    };
+export function computeGogginsRank(stats: {
+  xp?: number;
+  hellDaysCompleted?: number;
+  overtimeMinutes?: number;
+  totalPullups?: number;
+  fearsConquered?: number;
+  soulsTaken?: number;
+}): {
+  score: number;
+  rank: GogginsRank;
+  nextRank: GogginsRank | null;
+  progressPct: number;
+} {
+  const score = Math.max(
+    0,
+    Math.round(
+      (stats.xp ?? 0) +
+        (stats.hellDaysCompleted ?? 0) * 180 +
+        (stats.overtimeMinutes ?? 0) * 8 +
+        (stats.totalPullups ?? 0) * 2 +
+        (stats.fearsConquered ?? 0) * 120 +
+        (stats.soulsTaken ?? 0) * 100
+    )
+  );
+  let rankIdx = 0;
+  for (let i = 0; i < GOGGINS_RANKS.length; i += 1) {
+    if (score >= GOGGINS_RANKS[i].minScore) rankIdx = i;
   }
-  if (age <= 35) {
-    return {
-      ageBracket: "18-35",
-      labelKu: "لووتکەی وزە (١٨–٣٥ ساڵ)",
-      labelEn: "Peak Output (18–35)",
-      intensityFactor: Math.round(1.0 * levelFactor * 100) / 100,
-      restSeconds: 45,
-      deloadEveryWeeks: 4,
-      basePushupsTarget: Math.round(100 * levelFactor * goalBonus),
-      maxHeartRateHint,
-      safetyNoteKu: "توانای بەرگەگرتنت لە لووتکەدایە؛ سەرنجی خەو، خوێ و ئەلیکترۆلایت بدە لە کاتی ڕاهێنانی توند.",
-      briefingKu: "بێ بەهانە! یاسای ٤٠٪ بشکێنە و زیاتر لەوەی مێشکت ڕێگەی پێ دەدات ئەنجام بدە.",
-    };
+  const rank = GOGGINS_RANKS[rankIdx];
+  const nextRank = GOGGINS_RANKS[rankIdx + 1] ?? null;
+  const progressPct = nextRank
+    ? Math.min(100, Math.round(((score - rank.minScore) / Math.max(1, nextRank.minScore - rank.minScore)) * 100))
+    : 100;
+  return { score, rank, nextRank, progressPct };
+}
+
+const EXCUSE_PATTERNS: Array<{ term: string; label: string }> = [
+  { term: "ماندووم", label: "ماندووم" },
+  { term: "ماندوو", label: "ماندوو" },
+  { term: "کەشوهەوا", label: "کەشوهەوا" },
+  { term: "باران", label: "باران" },
+  { term: "سەرمامە", label: "سەرمامە" },
+  { term: "گەرمامە", label: "گەرمامە" },
+  { term: "کاتم نییە", label: "کاتم نییە" },
+  { term: "کاتی نییە", label: "کاتی نییە" },
+  { term: "سبەی", label: "سبەی" },
+  { term: "دواتر", label: "دواتر" },
+  { term: "ناتوانم", label: "ناتوانم" },
+  { term: "تاقەتم نییە", label: "تاقەتم نییە" },
+  { term: "تەمبەڵ", label: "تەمبەڵ" },
+  { term: "تعبان", label: "تعبان" },
+  { term: "الطقس", label: "الطقس" },
+  { term: "لا يوجد وقت", label: "لا يوجد وقت" },
+  { term: "غدا", label: "غداً" },
+  { term: "غداً", label: "غداً" },
+  { term: "tired", label: "tired" },
+  { term: "exhausted", label: "exhausted" },
+  { term: "weather", label: "weather" },
+  { term: "raining", label: "raining" },
+  { term: "no time", label: "no time" },
+  { term: "too busy", label: "too busy" },
+  { term: "tomorrow", label: "tomorrow" },
+  { term: "later", label: "later" },
+  { term: "can't", label: "can't" },
+  { term: "cannot", label: "cannot" },
+  { term: "lazy", label: "lazy" },
+  { term: "don't feel like", label: "don't feel like" },
+];
+
+export function detectExcuses(text: string): string[] {
+  const lower = (text || "").toLowerCase();
+  const hits: string[] = [];
+  for (const item of EXCUSE_PATTERNS) {
+    if (lower.includes(item.term.toLowerCase()) && !hits.includes(item.label)) {
+      hits.push(item.label);
+    }
   }
-  if (age <= 49) {
-    return {
-      ageBracket: "36-49",
-      labelKu: "پێگەیشتووی بەهێز (٣٦–٤٩ ساڵ)",
-      labelEn: "Iron Prime (36–49)",
-      intensityFactor: Math.round(0.9 * levelFactor * 100) / 100,
-      restSeconds: 60,
-      deloadEveryWeeks: 3,
-      basePushupsTarget: Math.round(80 * levelFactor * goalBonus),
-      maxHeartRateHint,
-      safetyNoteKu: "١٠ خولەک گەرمکردنی جومگەکان پێش هەر مەشقێک و چاودێریی لێدانی دڵ بپارێزە.",
-      briefingKu: "بەهێزی ڕاستەقینە بەردەوامییە — زیرەکانە و بێ پاشگەزبوونەوە مەشق بکە!",
-    };
+  return hits;
+}
+
+export function getOfflineExcusesRebuttal(excuse: string, lang: "ku" | "ar" | "en"): string {
+  const hits = detectExcuses(excuse);
+  const tag = hits[0] || "";
+  if (lang === "ar") {
+    return tag
+      ? `توقف عن ترديد «${tag}». عقلك يحاول خداعك بالراحة — انهض ونفّذ ١٠ دقائق الآن قبل أن تكمل التبرير!`
+      : "لن ينقذك أحد. الأعذار تقتل الانضباط. نفّذ أصعب مهمة أمامك الآن بلا نقاش!";
   }
+  if (lang === "en") {
+    return tag
+      ? `"${tag}" is just your mind begging for comfort. Drop the story, lace up, and give me 10 unforgiving minutes right now.`
+      : "Nobody cares about the excuse. You are still sitting at 40%. Stand up and attack the hardest thing in front of you.";
+  }
+  return tag
+    ? `«${tag}» تەنها فێڵی مێشکی تەمبەڵە بۆ مانەوە لە ئارامیدا. هیچ بەهانەیەک قبوڵ نییە — هەستە و ئێستا ١٠ خولەکی ڕەق بکە!`
+    : "هیچ کەسێک نایەت بۆ ڕزگارکردنت. بەهانە کوژەری دیسیپلینە — هەر ئێستا بچۆ ناو کارە سەختەکەوە!";
+}
+
+export interface MementoMoriResult {
+  yearsLeft: number;
+  daysLeft: number;
+  hoursLeft: number;
+  minutesLeft: number;
+  secondsLeft: number;
+  totalSecondsLeft: number;
+  percentLived: number;
+}
+
+export function computeMementoMori(
+  ageYears: number,
+  lifeExpectancyYears = 80,
+  tickOffsetSeconds = 0
+): MementoMoriResult {
+  const safeAge = Number.isFinite(ageYears) ? Math.max(5, Math.min(110, ageYears)) : 26;
+  const safeExp = Number.isFinite(lifeExpectancyYears)
+    ? Math.max(safeAge + 1, Math.min(115, lifeExpectancyYears))
+    : 80;
+  const secPerYear = 365.25 * 86400;
+  const totalLifeSec = safeExp * secPerYear;
+  const livedSec = safeAge * secPerYear + Math.max(0, tickOffsetSeconds);
+  const remaining = Math.max(0, Math.floor(totalLifeSec - livedSec));
+
+  const yearsLeft = Math.floor(remaining / secPerYear);
+  const remAfterYears = remaining - yearsLeft * secPerYear;
+  const daysLeft = Math.floor(remAfterYears / 86400);
+  const hoursLeft = Math.floor((remaining % 86400) / 3600);
+  const minutesLeft = Math.floor((remaining % 3600) / 60);
+  const secondsLeft = remaining % 60;
+  const percentLived = Math.min(100, Number(((livedSec / totalLifeSec) * 100).toFixed(4)));
+
   return {
-    ageBracket: "50+",
-    labelKu: "ژیری و خۆڕاگریی باڵا (٥٠+ ساڵ)",
-    labelEn: "Master Resilience (50+)",
-    intensityFactor: Math.round(0.75 * levelFactor * 100) / 100,
-    restSeconds: 75,
-    deloadEveryWeeks: 2,
-    basePushupsTarget: Math.round(60 * levelFactor * goalBonus),
-    maxHeartRateHint,
-    safetyNoteKu: "جومگە و دڵ بپارێزە؛ هەناسەی ڕێک، ئاوی زۆر و پشووی چاکبوونەوە بنەمای سەرکەوتنن.",
-    briefingKu: "ئەزموون و خۆڕاگریت چەکە گەورەکەتە — هەموو ڕۆژێک هەنگاوێک بەهێزتر بە!",
+    yearsLeft,
+    daysLeft,
+    hoursLeft,
+    minutesLeft,
+    secondsLeft,
+    totalSecondsLeft: remaining,
+    percentLived,
   };
 }
 
-export interface RankTier {
-  minScore: number;
+export const GOGGINS_PULLUP_RECORD = 4030;
+
+export function computePullupProgress(today: number, month: number, allTime: number) {
+  const safeToday = Math.max(0, Math.round(today || 0));
+  const safeMonth = Math.max(0, Math.round(month || 0));
+  const safeAll = Math.max(0, Math.round(allTime || 0));
+  return {
+    today: safeToday,
+    month: safeMonth,
+    allTime: safeAll,
+    todayPctOfRecord: Math.min(100, Number(((safeToday / GOGGINS_PULLUP_RECORD) * 100).toFixed(2))),
+    allTimePctOfRecord: Math.min(100, Number(((safeAll / GOGGINS_PULLUP_RECORD) * 100).toFixed(2))),
+    remainingToRecord: Math.max(0, GOGGINS_PULLUP_RECORD - safeAll),
+  };
+}
+
+export interface MoodActionEntry {
+  date: string;
+  mood: number; // 1..10
+  action: number; // 1..10
+  isHardDay?: boolean;
+}
+
+export function computeBadDayRatio(entries: MoodActionEntry[]): {
+  hardDaysCount: number;
+  hardDaysExecuted: number;
+  ratioPct: number;
+} {
+  const hardDays = entries.filter((e) => e.isHardDay || e.mood <= 4);
+  if (hardDays.length === 0) {
+    return { hardDaysCount: 0, hardDaysExecuted: 0, ratioPct: 0 };
+  }
+  const executed = hardDays.filter((e) => e.action >= 7).length;
+  return {
+    hardDaysCount: hardDays.length,
+    hardDaysExecuted: executed,
+    ratioPct: Math.round((executed / hardDays.length) * 100),
+  };
+}
+
+export interface BurnoutAssessment {
+  verdict: "laziness" | "caution" | "burnout";
+  score: number; // 0..100 fatigue score
   titleKu: string;
   titleEn: string;
-  badge: string;
+  actionKu: string;
+  actionEn: string;
 }
 
-export const DISCIPLINE_RANKS_KU: RankTier[] = [
-  { minScore: 0, titleKu: "سەربازی نوێ", titleEn: "Recruit", badge: "01" },
-  { minScore: 250, titleKu: "پابەندی ڕۆژانە", titleEn: "Disciplined", badge: "02" },
-  { minScore: 800, titleKu: "تێپەڕێنەری سنوور", titleEn: "40% Breaker", badge: "03" },
-  { minScore: 2000, titleKu: "هەڵگری بەلەم", titleEn: "Boat Crew", badge: "04" },
-  { minScore: 4500, titleKu: "سەختی پۆڵایین", titleEn: "Calloused Mind", badge: "05" },
-  { minScore: 9000, titleKu: "جەنگاوەری نائاسایی", titleEn: "Uncommon Warrior", badge: "06" },
-];
+export function assessBurnoutVsLaziness(input: {
+  sleepHours: number;
+  restingHr: number;
+  soreness: number; // 1..10
+  consecutiveHardDays: number;
+}): BurnoutAssessment {
+  const sleep = Math.max(0, Math.min(14, Number(input.sleepHours) || 7));
+  const hr = Math.max(35, Math.min(140, Number(input.restingHr) || 62));
+  const soreness = Math.max(1, Math.min(10, Number(input.soreness) || 4));
+  const streak = Math.max(0, Math.min(30, Number(input.consecutiveHardDays) || 2));
 
-export const MILITARY_RANKS_KU: RankTier[] = [
-  { minScore: 0, titleKu: "سەربازی نوێ (قۆناغی ١)", titleEn: "Recruit (Stage 1)", badge: "M1" },
-  { minScore: 300, titleKu: "ڕاکەری بەرەبەیان (قۆناغی ٢)", titleEn: "Dawn Runner (Stage 2)", badge: "M2" },
-  { minScore: 900, titleKu: "تێپەڕێنەری ٤٠٪ (قۆناغی ٣)", titleEn: "40% Breaker (Stage 3)", badge: "M3" },
-  { minScore: 2000, titleKu: "سەرۆکی بەلەم (قۆناغی ٤)", titleEn: "Boat Crew Leader (Stage 4)", badge: "M4" },
-  { minScore: 4500, titleKu: "مێشکی پۆڵایین (قۆناغی ٥)", titleEn: "Calloused Mind (Stage 5)", badge: "M5" },
-  { minScore: 8500, titleKu: "جەنگاوەری ئاسنین (باڵا)", titleEn: "Iron Warrior (Apex)", badge: "M6" },
-];
+  let score = 0;
+  if (sleep < 5) score += 35;
+  else if (sleep < 6.5) score += 20;
+  else if (sleep >= 7.5) score -= 5;
 
-export function getRankInfo(score: number, ranks: RankTier[]) {
-  const safeScore = Math.max(0, Math.round(score));
-  let current = ranks[0];
-  let next: RankTier | null = ranks[1] ?? null;
-  for (let i = 0; i < ranks.length; i++) {
-    if (safeScore >= ranks[i].minScore) {
-      current = ranks[i];
-      next = ranks[i + 1] ?? null;
-    }
+  if (hr >= 78) score += 30;
+  else if (hr >= 70) score += 15;
+
+  score += soreness * 3.5;
+  if (streak >= 10) score += 20;
+  else if (streak >= 6) score += 10;
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+
+  if (score >= 65) {
+    return {
+      verdict: "burnout",
+      score,
+      titleKu: "ماندووبوونی ڕاستەقینەی جەستە (Burnout Risk)",
+      titleEn: "Real Physiological Fatigue",
+      actionKu: "جەستەت پێویستی بە ڕیکۆڤەریی زیرەکانە هەیە: ٢٠ خولەک کشان، خەوێکی ٨ کاتژمێری و ئاو و ئەلیکترۆلایت — بەڵام بێ خواردنی خراپ.",
+      actionEn: "Real recovery signal: switch to active recovery, 20 min mobility/stretching, hydration, and 8h sleep — no junk comfort.",
+    };
   }
-  const progressPct = next
-    ? Math.min(100, Math.round(((safeScore - current.minScore) / (next.minScore - current.minScore)) * 100))
-    : 100;
-  return { score: safeScore, current, next, progressPct };
+  if (score >= 40) {
+    return {
+      verdict: "caution",
+      score,
+      titleKu: "ماندووی مامناوەند — ڕاهێنانی ڕێککراو",
+      titleEn: "Moderate Strain — Controlled Grind",
+      actionKu: "دەتوانیت ڕاهێنان بکەیت بەڵام بە قورسیی مامناوەند و سەرنج لەسەر فۆڕم و هەناسە.",
+      actionEn: "Train today with strict form and slightly lowered volume. Stay disciplined, skip hero ego lifts.",
+    };
+  }
+  return {
+    verdict: "laziness",
+    score,
+    titleKu: "مێشکت درۆ دەکات — تەمبەڵی!",
+    titleEn: "Mind Is Lying — Pure Laziness",
+    actionKu: "خەو و لێدانی دڵت باشن. هیچ پشوویەکت ناوێت! هەستە و کارەکە بکە.",
+    actionEn: "Your vitals say you are ready to work. Zero physiological excuse detected — get after it now.",
+  };
 }
 
-export function getDisciplineRankInfo(totalReps: number, streakDays: number) {
-  return getRankInfo(totalReps + streakDays * 50, DISCIPLINE_RANKS_KU);
+export interface FourByFourLeg {
+  legNumber: number; // 1..12
+  offsetHours: number;
+  label: string;
+  targetTimeIso: string;
+  distanceKm: number;
 }
 
-export const CAMERA_EXERCISE_IDS = [
-  "pushups",
-  "squats",
-  "plank",
-  "burpees",
-  "lunges",
-  "situps",
-  "mountain_climbers",
-  "jumping_jacks",
-  "wall_sit",
-  "pullups",
-  "pike_pushups",
-  "high_knees",
-  "glute_bridge",
-] as const;
+export function build4x4x48Schedule(startIso: string): FourByFourLeg[] {
+  const startMs = Date.parse(startIso) || Date.now();
+  return Array.from({ length: 12 }, (_, i) => {
+    const legNum = i + 1;
+    const offsetHours = i * 4;
+    return {
+      legNumber: legNum,
+      offsetHours,
+      label: `Leg ${legNum}/12 · +${offsetHours}h`,
+      targetTimeIso: new Date(startMs + offsetHours * 3600_000).toISOString(),
+      distanceKm: 6.44, // 4 miles
+    };
+  });
+}
 
-export interface GogginsCatalogItem {
+export interface SuckItUpTask {
   id: string;
-  num: number;
-  group: string;
-  titleKu: string;
-  descKu: string;
+  ku: string;
+  ar: string;
+  en: string;
+  xp: number;
 }
 
-const F = (num: number, id: string, group: string, titleKu: string, descKu: string): GogginsCatalogItem => ({
-  id,
-  num,
-  group,
-  titleKu,
-  descKu,
-});
-
-export const GOGGINS_100_FEATURES: GogginsCatalogItem[] = [
-  // Category 1 (1–25)
-  F(1, "cam_body_pose", "physical", "شوێنپێهەڵگرتنی جەستە بە کامێرای AI", "MediaPipe Pose بێ فێڵ"),
-  F(2, "cond_4x4x48", "physical", "تەحەدای 4x4x48", "١٢ قۆناغ — ٤ میل هەر ٤ کاتژمێر"),
-  F(3, "phys_pullup_4000", "physical", "تۆماری ٤,٠٠٠ بارفیکس", "بەرەو ژمارە پێوانەییەکەی گۆگێنس (٤,٠٣٠)"),
-  F(4, "cam_pushups", "physical", "ژماردنی شناو بە کامێرا", "پشتڕاستکردنەوەی ١٠٠ شناوی بێ وەستان"),
-  F(5, "cam_squats", "physical", "ژماردنی سکوات بە کامێرا", "چاودێریی قووڵایی ئەژنۆ"),
-  F(6, "cam_plank", "physical", "تایمەری پلانک و جێگیریی پشت", "ئاگادارکردنەوە لە لاربوون"),
-  F(7, "cam_burpees", "physical", "بەرپیز و بەرگەگرتنی دڵ", "ژماردنی سووڕی تەواو"),
-  F(8, "cond_pyramid", "physical", "ڕاهێنانی پیرامیدی ١-تا-١٠", "١-٢-٣...١٠...١"),
-  F(9, "cond_100_pushups", "physical", "چالێنجی ١٠٠ شناو لەسەریەک", "خەڵاتی ٧ ڕۆژ بێبەرامبەر بە کامێرا"),
-  F(10, "cond_100_squats", "physical", "چالێنجی ١٠٠ سکوات بە کامێرا", "گۆشە-تەواو بۆ بەهێزکردنی ڕان"),
-  F(11, "phys_raw_run", "physical", "ڕاکردنی بێ کات و بێ مۆسیقا", "تەنها دەنگی هەناسە و مێشک"),
-  F(12, "cond_murph", "physical", "ڕاهێنانی قورسی Murph", "ڕاکردن + بارفیکس + شناو + سکوات"),
-  F(13, "cam_mountain_climbers", "physical", "شاخەوان", "جووڵەی خێرای ئەژنۆ بۆ سک و دڵ"),
-  F(14, "cam_lunges", "physical", "لانجز", "چاودێریی هاوسەنگی و دابەزینی قاچ"),
-  F(15, "cam_wall_sit", "physical", "تایمەری دانیشتنی سەر دیوار", "گۆشەی ٩٠ پلە"),
-  F(16, "cam_situps", "physical", "دانیشتنی سک", "فۆرمی دروست و پاراستنی پشت"),
-  F(17, "cond_running", "physical", "تۆمارکەری ڕاکردنی ئەلتراماراسۆن", "١٠ تا ١٠٠ میل هەفتانە"),
-  F(18, "cond_tabata", "physical", "ڕاهێنانی Tabata", "٨ گەڕی ٢٠چ کار / ١٠چ پشوو"),
-  F(19, "cond_emom", "physical", "تایمەری EMOM و AMRAP", "هەر خولەکێک سێتێک"),
-  F(20, "cam_strict", "physical", "دۆخی توندی «بێ نیوە-جووڵە»", "تەنها ١٠٠٪ دەژمێردرێت"),
-  F(21, "keto_rpe", "physical", "پێوانی ئازار و ماندووبوون RPE 1–10", "جیاکردنەوەی ئازار لە پێکان"),
-  F(22, "phys_penalty_pushups", "physical", "سزای ڕۆژی لادان", "شناوی زیادە بۆ ڕۆژی فەوتاو"),
-  F(23, "cond_grip", "physical", "هێزی گرتن و خۆهەڵواسین", "Dead-Hang Timer"),
-  F(24, "keto_mobility", "physical", "کشان و پاراستنی جومگە", "ڕۆتینی ١٥ خولەکی"),
-  F(25, "cond_pr", "physical", "ژمارەی پێوانەیی کەسی (PR Vault)", "ڕاکردن، شناو، پلانک و بارفیکس"),
-  // Category 2 (26–50)
-  F(26, "mind_mirror", "mental", "ئاوێنەی لێپرسینەوە", "ڕاستییە تاڵەکان بێ درۆ"),
-  F(27, "mind_cookie_jar", "mental", "قاپە بسکیتەکە (Cookie Jar)", "کۆکردنەوەی سەرکەوتنە سەختەکان"),
-  F(28, "mind_rule40", "mental", "یاسای ٤٠٪", "٦٠٪ی توانات هێشتا ماوە"),
-  F(29, "mind_taking_souls", "mental", "بردنەوەی ڕۆحەکان", "+٢٥٪ی زیادە لە کاتی شەکەتیدا"),
-  F(30, "mind_callous", "mental", "زبرکردنی مێشک", "کارێکی ناخۆش هەموو ڕۆژێک"),
-  F(31, "mind_anti_excuse", "mental", "لێدانی زەنگی مۆراڵ و دژە-بیانوو", "ڕاستییە ڕەقەکە بە دەستبەجێ"),
-  F(32, "mind_voice_memo", "mental", "تۆمارکردنی دەنگ بۆ ساتە تاریکەکان", "گوێگرتنەوە لە دەنگی خۆت"),
-  F(33, "mind_negative_counter", "mental", "ڕەواندنەوەی دەنگی نەرێنی", "Inner Bitch Counter"),
-  F(34, "mind_weakness", "mental", "گۆڕینی خاڵی لاواز بۆ چەک", "ترس بکە بە ئامانج"),
-  F(35, "mind_fear", "mental", "دەفتەری ترس و ڕووبەڕووبوونەوە", "ترس + یەکەم هەنگاوی ئەمڕۆ"),
-  F(36, "mind_what_if", "mental", "پرسیارەکانی «ئەگەر چی بێت؟»", "شکاندنی سنوورە زەینییەکان"),
-  F(37, "mind_contract", "mental", "گرێبەستی هەفتانەی خود", "پەیماننامەی ٧ ڕۆژە"),
-  F(38, "mind_boats", "mental", "کێ بەلەمەکان هەڵدەگرێت؟", "تایمەری تەرکیزی بێ بڕانەوە"),
-  F(39, "mind_cold_shower", "mental", "تایمەری خۆشۆردن بە ئاوی سارد", "٣٠ تا ١٨٠ چرکە"),
-  F(40, "mind_breathing", "mental", "هەناسەدانی سەربازی ٤-٤-٤-٤", "Box Breathing"),
-  F(41, "mind_comfort_zone", "mental", "دەرچوون لە ناوچەی ئارامی", "لیستی کارە ناخۆشەکان"),
-  F(42, "mind_detox", "mental", "دۆپامین دیتۆکس", "دوور لە سۆشیاڵ میدیا"),
-  F(43, "mind_audit", "mental", "پشکنینی ڕاستگۆیانەی شەوانە ١–١٠", "هەڵسەنگاندنی کۆتایی ڕۆژ"),
-  F(44, "mind_tough_day", "mental", "پرۆتۆکۆڵی ڕۆژی نەخۆشی", "پاراستنی زنجیرە بە ٣٠٪"),
-  F(45, "mind_briefing", "mental", "وتەکانی بەیانیان بەپێی تەمەن", "Briefingی ڕۆژانە"),
-  F(46, "mind_ranks", "mental", "دەستخۆشینەکردن لە خۆت زوو", "Stay Hungry"),
-  F(47, "ai_motivation_jump", "mental", "مۆتۆڤەیشن و پشتگیریی AI", "گفتوگۆی دەروونی لەسەر سێرڤەر"),
-  F(48, "ai_drill_jump", "mental", "ڕاهێنەری سەربازیی AI", "Drill Sergeant"),
-  F(49, "mind_uncommon", "mental", "بەرزکردنەوەی ئاستی نائاسایی", "Uncommon Level"),
-  F(50, "mind_after_midnight", "mental", "سەرکەوتن بەسەر ساردبوونەوە", "مەدالیای باران، سەرما و خەو"),
-  // Category 3 (51–75)
-  F(51, "disc_math_alarm", "discipline", "زەنگی بیرکاریی بێ بەزەیی", "مەتەڵ بۆ کوژاندنەوەی زەنگ"),
-  F(52, "disc_time_blocker", "discipline", "خشتەی ٢٤ کاتژمێریی بێ بەفیڕۆدان", "٤ی بەیانی تا خەوتن"),
-  F(53, "disc_non_negotiables", "discipline", "لیستی ئەرکە حەتمییەکان", "٣ تا ٥ کاری سەرەکی"),
-  F(54, "disc_100_days", "discipline", "تەحەدای ١٠٠ ڕۆژەی بەردەوامی", "شکاندن = گەڕانەوە بۆ سفر"),
-  F(55, "disc_deep_work", "discipline", "کاتی سەرنجی قووڵ", "٤٥ تا ٩٠ خولەک بێ مۆبایل"),
-  F(56, "mind_morning", "discipline", "ڕۆتینی پێش خۆرهەڵاتن", "٤:٣٠–٥:٠٠ ئاو و خوێ"),
-  F(57, "mind_streak", "discipline", "زنجیرەی تەواوی ڕۆژەکان", "Strict Streak"),
-  F(58, "cond_30day", "discipline", "نەخشەی ٣٠ ڕۆژەی سەربازگە", "ئەرکی ڕۆژی ١ تا ٣٠"),
-  F(59, "cam_rest", "discipline", "تایمەری پشووی نێوان سێتەکان", "بەپێی تەمەن و ئاست"),
-  F(60, "cond_custom", "discipline", "دروستکەری خشتەی ڕاهێنان", "پاشەکەوت لە هەژماردا"),
-  F(61, "keto_macros", "discipline", "ژمێرەری ماکرۆی کیتۆ", "پڕۆتین، چەوری و کارب"),
-  F(62, "keto_carb_alert", "discipline", "ئاگادارکەرەوەی کاربی سافی < 25g", "پاراستنی کیتۆسیس"),
-  F(63, "keto_protein", "discipline", "چاودێری پڕۆتین بۆ ماسولکە", "١.٦–٢.٢ گرام/کیلۆ"),
-  F(64, "keto_kurdish_meals", "discipline", "ژەمە کیتۆ کوردییەکان", "کەباب، بەرخ و هێلکە"),
-  F(65, "keto_fasting", "discipline", "تایمەری ڕۆژووی پچڕپچڕ", "16:8 و OMAD"),
-  F(66, "keto_electrolytes", "discipline", "ئاوی ڕۆژانە و ئەلیکترۆلایت", "سۆدیۆم، پۆتاسیۆم، مەگنیسیۆم"),
-  F(67, "keto_no_sugar", "discipline", "ژماردنی ڕۆژانی بێ شەکر", "Zero Sugar"),
-  F(68, "keto_cheat_shield", "discipline", "قەڵغانی دژی ژەمی فریودان", "Cheat Shield"),
-  F(69, "keto_sleep", "discipline", "تۆماری خەوی ٧–٨ کاتژمێری", "چاکبوونەوە"),
-  F(70, "keto_restaurant", "discipline", "کیتۆ لە چێشتخانە و گەشت", "هەڵبژاردنی زیرەک"),
-  F(71, "keto_flu_fixer", "discipline", "چارەسەری کیتۆ-فلو", "ئاو و خوێ و مەگنیسیۆم"),
-  F(72, "keto_adherence", "discipline", "نمرەی هەفتانەی پابەندبوون", "Weekly Adherence"),
-  F(73, "cond_deload", "discipline", "هەفتەی سووککردنی فشار", "بەپێی تەمەن"),
-  F(74, "disc_five_sec", "discipline", "بەرگری دژی دواخستن", "یاسای ٥ چرکە"),
-  F(75, "trans_offline_cache", "discipline", "پاشەکەوتی ئۆفلاین", "کارکردن بێ ئینتەرنێت"),
-  // Category 4 (76–100)
-  F(76, "exp_biography", "community", "ژیاننامە و گەلەریی گۆگێنس", "٤ وێنەی پێشەنگی"),
-  F(77, "trans_baseline_photo", "community", "وێنەی ناچاریی ڕۆژی یەکەم", "تایبەت و پارێزراو"),
-  F(78, "trans_progress_photo", "community", "وێنەی پێشکەوتن بە گۆشە", "ڕێنیشاندەری گۆشە"),
-  F(79, "trans_slider", "community", "سلایدەری بەراوردی پێش و پاش", "Before / After"),
-  F(80, "trans_gallery", "community", "گەلەریی تایبەتی گۆڕانکاری", "تەنها خاوەنەکە دەیبینێت"),
-  F(81, "trans_measurements", "community", "پێوانەی کێش، کەمەر، سنگ و قۆڵ", "چاودێریی قەبارە"),
-  F(82, "trans_body_fat", "community", "ڕێژەی چەوریی جەستە", "Navy Body Fat"),
-  F(83, "trans_lifetime_reps", "community", "کۆی دووبارەبوونەوەی کامێرا", "Lifetime Reps"),
-  F(84, "trans_hours_distance", "community", "کاتژمێری مەشق و کیلۆمەتر", "تۆماری گشتی"),
-  F(85, "trans_heatmap", "community", "نەخشەی گەرمیی مانگانە", "Monthly Heatmap"),
-  F(86, "trans_report", "community", "ڕاپۆرتی چاپکراوی PDF", "بە لۆگۆی کوردفیت"),
-  F(87, "trans_benchmarks", "community", "پێوانەی ٣٠ / ٦٠ / ٩٠ ڕۆژ", "بەپێی تەمەن"),
-  F(88, "trans_privacy", "community", "یاسای نهێنیی وێنەکان", "تەنها خاوەن هەژمار"),
-  F(89, "trans_export_card", "community", "کارتی دەسکەوت بۆ هاوبەشیکردن", "Share Card"),
-  F(90, "trans_trial_banner", "community", "تاقیکردنەوەی ٧ ڕۆژەی گۆگێنس", "یەکجار بۆ هەر هەژمارێک"),
-  F(91, "trans_checkout", "community", "پاکێجی تایبەتی گۆگێنس", "مانگانە و ٣ مانگە"),
-  F(92, "trans_price_breakdown", "community", "لێکدانەوەی نرخ بە دینار", "کۆدی داشکاندن"),
-  F(93, "trans_code_validation", "community", "پشکنینی کاتی ماوە", "تاقیکردنەوەی خۆڕایی"),
-  F(94, "trans_admin_discounts", "community", "کۆدی داشکاندنی ئەدمین", "FIB و ڕێگە ناوخۆییەکان"),
-  F(95, "trans_nudge", "community", "ئاگادارکەرەوەی پێش لەدەستدان", "Streak Nudge"),
-  F(96, "cam_framing", "community", "ڕێکخستنی گۆشەی کامێرا", "چاودێریی فۆرم"),
-  F(97, "cam_fatigue", "community", "دۆزینەوەی ماندووبوون", "ڕاستەوخۆ لە کامێرا"),
-  F(98, "cam_cues", "community", "هاندانی دەنگی بە کوردی", "لە کاتی مەشقدا"),
-  F(99, "cam_summary", "community", "پوختەی کۆتایی بە AI", "شیکردنەوەی سێت"),
-  F(100, "exp_community_push", "community", "خشتەی پێشبڕکێی کوردفیت", "XP و زنجیرە"),
+export const SUCK_IT_UP_TASKS: SuckItUpTask[] = [
+  { id: "su1", ku: "٣ خولەک دوشێکی ئاوی تەواو سارد — هیچ ناڕەزاییەک نا!", ar: "دش ماء بارد بالكامل لمدة 3 دقائق بلا شكوى.", en: "3-minute freezing cold shower — zero flinching.", xp: 70 },
+  { id: "su2", ku: "٢ کاتژمێر بێدەنگی تەواو: مۆبایل دابنێ و تەنها لەگەڵ بیرکردنەوەکانت بمێنەرەوە.", ar: "صمت كامل لساعتين دون هاتف.", en: "2 hours pure silence: phone locked away, zero distractions.", xp: 65 },
+  { id: "su3", ku: "٥ كم ڕۆشتن یان ڕاکردن بێ میوزیک و بێ هێدفۆن.", ar: "مشي أو جري 5 كم بدون موسيقى.", en: "5 km raw walk or run — zero music, zero podcasts.", xp: 80 },
+  { id: "su4", ku: "١٠٠ بەرپی (Burpee) پێش ئەوەی ژەمێک بخۆیت.", ar: "100 تمرين بيربي قبل وجبتك القادمة.", en: "100 burpees before your next meal.", xp: 90 },
+  { id: "su5", ku: "سەرت ڕێک بکە و ٥ خولەک پلانی قورسی سبەی بنووسە.", ar: "اكتب خطة الغد القاسية في 5 دقائق بلا تأجيل.", en: "Plan tomorrow down to 5-minute blocks right now.", xp: 50 },
+  { id: "su6", ku: "٢٤ کاتژمێر سفر شەکر و سفر سۆشیاڵ میدیا.", ar: "24 ساعة صفر سكر وصفر سوشيال ميديا.", en: "24 hours zero sugar and zero social scrolling.", xp: 85 },
 ];
 
-export const TACTICAL_107_FEATURES: GogginsCatalogItem[] = [
-  // Section A: Map & Telemetry (11 items)
-  F(1, "map_elevation", "A", "پرۆفایلی بەرزی و لێژی", "ڕێژەی لێژی % و VAM"),
-  F(2, "map_heatmap", "A", "نەخشەی گەرمیی هەوڵ", "بەپێی لێدانی دڵ و خێرایی"),
-  F(3, "map_breaking_point", "A", "خاڵی بردنەوەی دەروونی", "بەردەوامبوون لە لووتکە"),
-  F(4, "map_biomechanics", "A", "بایۆمیکانیکی هەنگاو", "Cadence و هاوسەنگی چەپ/ڕاست"),
-  F(5, "map_blind", "A", "دۆخی نەخشەی کوێر", "شاردنەوەی دووری و کات"),
-  F(6, "map_ghost", "A", "پێشبڕکێکاری تارمایی", "Ghost Pacer"),
-  F(7, "map_weather", "A", "کەشوهەوا و لەدەستدانی خوێ", "خەمڵاندنی سۆدیۆم"),
-  F(8, "map_hazards", "A", "نیشانەکردنی مەترسیی ڕێگا", "تاریکی و بەربەست"),
-  F(9, "tech_territory", "A", "داگیرکردنی گەڕەکەکانی شار", "ناوچەی داگیرکراو"),
-  F(10, "tech_gpx_fit", "A", "هەناردەکردنی GPX و FIT", "پاشەکەوتی نەخشە"),
-  F(11, "tech_dont_stop", "A", "دوگمەی فریاگوزاری «ناوەستم!»", "دەنگی جەنگاوەر"),
-  // Section B: Endurance & Body (19 items)
-  F(12, "res_4x4x48", "B", "تەحەدای 4x4x48", "١٢ قۆناغ"),
-  F(13, "res_rule40", "B", "پێوانەی یاسای ٤٠٪", "زیندوو"),
-  F(14, "res_unknown_dist", "B", "ڕاکردنی دووریی نەزانراو", "٥–٢٠ کم"),
-  F(15, "res_stop_penalty", "B", "تایمەری سزای وەستان", "+٢ کم خۆکار"),
-  F(16, "res_no_ride_back", "B", "گەڕانەوە بە پێ", "بێ ئۆتۆمبێل"),
-  F(17, "res_bad_weather", "B", "پاداشتی ٢ هێندە بۆ کەشوهەوا", "باران، بەفر، ٤٥°+"),
-  F(18, "res_4am_club", "B", "یانەی کاتژمێر ٤:٠٠ی بەیانی", "مەدالیای بەرەبەیان"),
-  F(19, "res_ruck", "B", "ئیلەکی قورسایی و کۆڵەپشت", "Ruck Calories"),
-  F(20, "res_raw_mind", "B", "دۆخی مێشکی خاو", "بێ مۆسیقا"),
-  F(21, "res_camera_reps", "B", "ژمێرەری بارفیکس و شناو", "کامێرا و دەستی"),
-  F(22, "res_1000_pullups", "B", "تەحەدای ١,٠٠٠ بارفیکس", "خۆڕاگری"),
-  F(23, "res_squat_sensor", "B", "هەستەوەری قووڵایی سکوات", "ڕەتکردنەوەی نیوە-سکوات"),
-  F(24, "res_failure_set", "B", "تۆمارکەری سێتی شکست", "Failure Sets"),
-  F(25, "res_micro_rest", "B", "تایمەری پشووی کورت", "کەمکردنەوەی پشوو"),
-  F(26, "res_after_work", "B", "جەنگی دوای کار و خوێندن", "بێ بیانوو"),
-  F(27, "res_buds_week", "B", "هاوشێوەکردنی هەفتەی دۆزەخ", "٥ ڕۆژە"),
-  F(28, "res_vo2_breath", "B", "VO2 Max و ڕاگرتنی هەناسە", "ئاستی سی"),
-  F(29, "res_stairs", "B", "پلیکانە بۆ دۆزەخ", "تۆماری قات"),
-  F(30, "res_cold_ice", "B", "تایمەری ئاوی سارد و سەهۆڵ", "Ice Bath"),
-  // Section C: Mental Warfare (25 items)
-  F(31, "t_mind_cookie_jar", "C", "کۆکی جار", "سەرکەوتنەکان"),
-  F(32, "t_mind_mirror", "C", "ئاوێنەی لێپرسینەوە", "ڕاستی"),
-  F(33, "t_mind_brutal_truth", "C", "ئاگادارکردنەوەی ڕاستیی تاڵ", "دژە-بیانوو"),
-  F(34, "t_mind_taking_souls", "C", "بردنەوەی ڕۆحەکان", "Taking Souls"),
-  F(35, "t_mind_callous", "C", "پۆڵایینکردنی مێشک", "Callous Mind"),
-  F(36, "t_mind_excuse_eliminator", "C", "لەناوبەری بیانوو", "No Excuses"),
-  F(37, "t_mind_audio_vault", "C", "گەنجینەی دەنگی خۆقسەکردن", "Audio Vault"),
-  F(38, "t_mind_unbroken_streak", "C", "زنجیرەی نەپچڕاو", "Unbroken"),
-  F(39, "t_mind_hate_task", "C", "کارێکی ناخۆشی ڕۆژانە", "Daily Discomfort"),
-  F(40, "t_mind_pain_growth", "C", "گرافی ئازار بۆ گەشە", "Pain → Growth"),
-  F(41, "t_mind_monk_mode", "C", "دۆخی ڕەهبەنی", "دوور لە سەرقاڵی"),
-  F(42, "t_mind_nightly_audit", "C", "پشکنینی ٥ پرسیاری شەوانە", "Nightly Audit"),
-  F(43, "t_mind_stay_hard", "C", "دۆخی بەردەوامی توند", "STAY HARD"),
-  F(44, "t_mind_fear_log", "C", "تۆماری ڕووبەڕووبوونەوەی ترس", "Fear Log"),
-  F(45, "t_mind_fasted", "C", "ڕاهێنان لە کاتی ڕۆژوودا", "Fasted Mode"),
-  F(46, "t_mind_memento_mori", "C", "بیرخەرەوەی تەمەن", "Memento Mori"),
-  F(47, "t_mind_emotion_shift", "C", "گۆڕانی هەست پێش و پاش", "Emotion Shift"),
-  F(48, "t_mind_zero_complaint", "C", "تەحەدای بێ گلەیی", "سزای ٥٠ شناو"),
-  F(49, "t_mind_lone_wolf", "C", "دۆخی گورگی تەنها", "Lone Wolf"),
-  F(50, "t_mind_deep_focus", "C", "تایمەری تەرکیزی قووڵ", "٩٠ خولەک"),
-  F(51, "t_mind_failure_resume", "C", "تۆماری شکست و وانەکان", "Failure Resume"),
-  F(52, "t_mind_anti_comfort", "C", "دژی ئاسوودەیی", "پاش ٣ ڕۆژ ڕۆتین"),
-  F(53, "t_mind_willpower", "C", "نمرەی ئیرادە 0–100", "Willpower Score"),
-  F(54, "t_mind_future_letter", "C", "نامە بۆ خودی داهاتوو", "٦ مانگ / ١ ساڵ"),
-  F(55, "t_mind_hotel_workout", "C", "ڕاهێنانی ژووری هۆتێل", "بێ ئامێر"),
-  // Section D: Plan, Time & Routine (20 items)
-  F(56, "plan_blocks", "D", "خشتەی بلۆکی ١٥ و ٣٠ خولەکی", "Time Blocking"),
-  F(57, "plan_time_leak", "D", "دۆزەرەوەی بەفیڕۆچوونی کات", "هاوتا بە کم"),
-  F(58, "plan_5sec", "D", "دەستپێکی ٥ چرکەیی", "5-4-3-2-1"),
-  F(59, "plan_morning_alarm", "D", "تەحەدای ئەلارمی بەیانی", "وێنەی ئامادەبوون"),
-  F(60, "plan_impossible_goal", "D", "دابەشکردنی ئامانجی مەحاڵ", "١٠٠ میل → ڕۆژانە"),
-  F(61, "plan_sleep", "D", "ڕێکوپێکیی خەو و چاکبوونەوە", "Sleep"),
-  F(62, "plan_fuel", "D", "خواردن وەک سووتەمەنی", "Fuel Not Pleasure"),
-  F(63, "plan_hydration", "D", "ئاو و ئەلیکترۆلایت", "بەپێی ئارەقە"),
-  F(64, "plan_reading", "D", "تۆمارکەری خوێندنەوە", "فێربوونی ڕۆژانە"),
-  F(65, "plan_no_zero", "D", "ڕۆژژمێری بێ-سفر", "No Zero Days"),
-  F(66, "plan_periodization", "D", "بزوێنەری خولی ٣ مانگە", "١٢ هەفتەیی"),
-  F(67, "plan_mobility", "D", "مۆبیلیتی و کشانی ناچاری", "Mobility"),
-  F(68, "plan_pain_injury", "D", "پشکنینی ئازار دژی پێکان", "Safety Check"),
-  F(69, "plan_weight_fat", "D", "گرافی کێش و چەوری", "Weight/Fat"),
-  F(70, "plan_readiness", "D", "ئامادەباشی شەوی پێشوو", "جل، پێڵاو، ئاو"),
-  F(71, "plan_tactical_reward", "D", "سیستەمی پاداشتی تاکتیکی", "Tactical Reward"),
-  F(72, "plan_6months", "D", "بەراوردکردنی ٦ مانگە", "6-Month Diff"),
-  F(73, "plan_zero_sugar", "D", "بێ-شەکر و کەم-کافایین", "Zero Sugar"),
-  F(74, "plan_emergency_min", "D", "کەمترین ئاستی فریاگوزاری", "Minimum Dose"),
-  F(75, "plan_annual_wrapped", "D", "پوختەی ساڵانەی جەنگاوەر", "Annual Wrapped"),
-  // Section E: AI, Community & Tech (32 items -> total 107)
-  F(76, "tech_partner", "E", "هاوبەشی لێپرسینەوە", "Accountability Partner"),
-  F(77, "tech_elimination", "E", "دەرکردنی ١٠٪ی خوارەوە", "Elimination Cycle"),
-  F(78, "tech_team_5", "E", "تەحەدای تیپی ٥ کەسی", "٥٠٠ کم هەفتانە"),
-  F(79, "tech_live_duel", "E", "ڕکابەری نەخشەی ڕاستەوخۆ", "Live Duel"),
-  F(80, "tech_effort_board", "E", "ڕیزبەندی بەپێی هەوڵ", "Effort Leaderboard"),
-  F(81, "tech_share_card", "E", "کارتی هاوبەشکردنی جەنگاوەر", "Share Card"),
-  F(82, "tech_smartwatch", "E", "پەیوەندیی کاتژمێری زیرەک", "Garmin, Apple, Coros, Whoop"),
-  F(83, "tech_drill_sergeant", "E", "ڕاهێنەری سەربازیی AI", "Server AI"),
-  F(84, "tech_breath_audio", "E", "شیکردنەوەی دەنگی هەناسە", "Fatigue Audio"),
-  F(85, "tech_custom_route", "E", "دروستکەری ڕێگای سەخت", "Custom Route"),
-  F(86, "tech_radar", "E", "ڕاداری هاوڕێ جەنگاوەرەکان", "Nearby Warriors"),
-  F(87, "tech_ranks", "E", "پلە و مەدالیای سەربازی", "6 Ranks"),
-  F(88, "tech_midnight", "E", "ڕاکردنی نیوەشەو ١٢–٣", "Midnight Run"),
-  F(89, "tech_pacing_score", "E", "نمرەی جێگیریی ڕیتم", "Pacing Score"),
-  F(90, "tech_archive", "E", "ئەرشیفی چرکە بە چرکە", "Archive"),
-  F(91, "tech_treadmill", "E", "دۆخی ترادمیلی توند", "Treadmill Grit"),
-  F(92, "tech_swim", "E", "مەلەوانی حەوز و ئاوی سارد", "Cold Swim"),
-  F(93, "tech_cycling", "E", "تەلیمێتری پایسکلسواری", "Cycling"),
-  F(94, "tech_sos", "E", "فریاگوزاریی SOS و پۆتانەکان", "Live SOS"),
-  F(95, "tech_grit_stories", "E", "چیرۆکەکانی کۆڵنەدان", "Grit Stories"),
-  F(96, "tech_monthly_test", "E", "تاقیکردنەوەی مانگانەی توانست", "٥ کم + شناو + بارفیکس"),
-  F(97, "tech_hrr", "E", "خێرایی گەڕانەوەی لێدانی دڵ", "HRR"),
-  F(98, "tech_battery_saver", "E", "پاشەکەوتی باتری ٢٤+ کاتژمێر", "Battery Saver"),
-  F(99, "tech_tabata_hiit", "E", "تایمەری Tabata/HIIT دەنگی", "Voice Cues"),
-  F(100, "tech_shoes", "E", "تۆماری پێڵاو و کیلۆمەتر", "Gear Tracker"),
-  F(101, "tech_100days", "E", "تەحەدای ١٠٠ ڕۆژ بێ وەستان", "100 Days"),
-  F(102, "tech_boredom", "E", "بەرگەگرتنی خولگەی ٤٠٠م", "Boredom 耐"),
-  F(103, "tech_wim_hof", "E", "هەناسەدانی سندوق و ویم هۆف", "Breathwork"),
-  F(104, "tech_comeback", "E", "تۆمارکەری گەڕانەوە دوای پێکان", "Comeback"),
-  F(105, "tech_vip_50km", "E", "کۆدی گەنجینەی VIP (٥٠ کم)", "50km Unlock"),
-  F(106, "tech_offline", "E", "دۆخی تەواو ئۆفلاین", "Full Offline"),
-  F(107, "tech_lock_widget", "E", "وێجێتی شاشەی قوفڵ", "Lock Widget"),
+export const PUNISHMENT_WHEEL_ITEMS = [
+  { id: "p1", ku: "١٠٠ بەرپی هەر ئێستا", en: "100 Burpees Right Now", color: "#DC2626" },
+  { id: "p2", ku: "٥ خولەک پڵانک بێ وەستان", en: "5 Min Continuous Plank", color: "#18181B" },
+  { id: "p3", ku: "دوشی ئاوی سارد (٣ خولەک)", en: "3 Min Cold Shower", color: "#991B1B" },
+  { id: "p4", ku: "١٠٠ سکوات + ١٠٠ شناو", en: "100 Squats + 100 Push-ups", color: "#27272A" },
+  { id: "p5", ku: "٣ كم ڕاکردنی بێ میوزیک", en: "3 KM Raw Run (No Music)", color: "#B91C1C" },
+  { id: "p6", ku: "٤٨ کاتژمێر بێ سۆشیاڵ میدیا", en: "48h Social Media Lockout", color: "#09090B" },
 ];
 
-export const BRUTAL_TRUTHS_KU: string[] = [
-  "هیچ کەس نایەت ڕزگارت بکات — بەرپرسیارێتی ١٠٠٪ لە ئەستۆی خۆتە.",
-  "کاتێک مێشکت پێت دەڵێت ماندوویت، هێشتا تەنها ٤٠٪ی توانات بەکارهێناوە.",
-  "ئەو کارەی دەترسیت لێی و دوای دەخەیت، ڕێک هەمان ئەو کارەیە کە بەهێزت دەکات.",
-  "ئاسوودەیی ژەهری گەشەکردنە؛ هەموو ڕۆژێک شتێکی ناخۆش ئەنجام بدە.",
-  "مۆتیڤەیشن دێت و دەڕوات — تەنها دیسپلین دەتباتە لووتکە.",
+export function spinPunishmentWheel(rng: () => number = Math.random) {
+  const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * PUNISHMENT_WHEEL_ITEMS.length);
+  return { index: idx, item: PUNISHMENT_WHEEL_ITEMS[idx] };
+}
+
+export interface PrisonWorkoutPlan {
+  level: "standard" | "savage" | "hell";
+  rounds: number;
+  exercises: Array<{ nameKu: string; nameEn: string; reps: string }>;
+  totalMinutesEstimate: number;
+}
+
+export function generatePrisonWorkout(level: "standard" | "savage" | "hell"): PrisonWorkoutPlan {
+  if (level === "hell") {
+    return {
+      level,
+      rounds: 5,
+      totalMinutesEstimate: 45,
+      exercises: [
+        { nameKu: "بەرپی تەواو", nameEn: "Burpees", reps: "20" },
+        { nameKu: "شناوی دایمۆند", nameEn: "Diamond Push-ups", reps: "25" },
+        { nameKu: "سکواتی بازی", nameEn: "Jump Squats", reps: "30" },
+        { nameKu: "پلانکی بەرز", nameEn: "Hollow Hold / Plank", reps: "90s" },
+      ],
+    };
+  }
+  if (level === "savage") {
+    return {
+      level,
+      rounds: 4,
+      totalMinutesEstimate: 30,
+      exercises: [
+        { nameKu: "بەرپی", nameEn: "Burpees", reps: "15" },
+        { nameKu: "شناو", nameEn: "Push-ups", reps: "20" },
+        { nameKu: "سکوات", nameEn: "Air Squats", reps: "25" },
+        { nameKu: "سەرکەوتنی شاخ", nameEn: "Mountain Climbers", reps: "40" },
+      ],
+    };
+  }
+  return {
+    level,
+    rounds: 3,
+    totalMinutesEstimate: 18,
+    exercises: [
+      { nameKu: "شناو", nameEn: "Push-ups", reps: "12" },
+      { nameKu: "سکوات", nameEn: "Squats", reps: "20" },
+      { nameKu: "لەنج", nameEn: "Lunges (each leg)", reps: "10" },
+      { nameKu: "پلانک", nameEn: "Plank", reps: "45s" },
+    ],
+  };
+}
+
+export interface StretchBlock {
+  id: string;
+  muscleKu: string;
+  muscleEn: string;
+  minutesFull: number;
+}
+
+export const DAILY_STRETCH_PROTOCOL: StretchBlock[] = [
+  { id: "st1", muscleKu: "پشتی ڕان (Hamstrings)", muscleEn: "Hamstrings", minutesFull: 20 },
+  { id: "st2", muscleKu: "سەری ڕان و هەڵگەڕان (Quads & Psoas)", muscleEn: "Quads & Hip Flexors", minutesFull: 20 },
+  { id: "st3", muscleKu: "مێخی پاشەوە (Glutes & Piriformis)", muscleEn: "Glutes & Piriformis", minutesFull: 20 },
+  { id: "st4", muscleKu: "کەمەر و خوارەوەی پشت (Lower Back)", muscleEn: "Lower Back & Spine", minutesFull: 15 },
+  { id: "st5", muscleKu: "شان و سنگ (Shoulders & Chest)", muscleEn: "Shoulders & Chest", minutesFull: 15 },
+  { id: "st6", muscleKu: "قاچ و ئەستێرەی پێ (Calves & Ankles)", muscleEn: "Calves & Ankles", minutesFull: 15 },
+  { id: "st7", muscleKu: "مل و دەستەکان (Neck & Wrists)", muscleEn: "Neck, Forearms & Wrists", minutesFull: 15 },
 ];
 
-export const HOTEL_WORKOUTS_KU = [
+export interface AntiSoftBadge {
+  id: string;
+  ku: string;
+  en: string;
+  unlocked: boolean;
+}
+
+export function evaluateAntiSoftBadges(stats: {
+  fourAmCount: number;
+  sugarFreeDays: number;
+  noSocialDays: number;
+  hellDaysCompleted: number;
+  totalPullups: number;
+  coldPlunges: number;
+}): AntiSoftBadge[] {
+  return [
+    { id: "b1", ku: "ڕاکردن لە ٤:٠٠ی بەیانی", en: "4 AM Club", unlocked: stats.fourAmCount >= 1 },
+    { id: "b2", ku: "٣٠ ڕۆژ بێ شەکر", en: "30 Days Zero Sugar", unlocked: stats.sugarFreeDays >= 30 },
+    { id: "b3", ku: "٧ ڕۆژ بێ سۆشیاڵ میدیا", en: "7 Days Zero Social", unlocked: stats.noSocialDays >= 7 },
+    { id: "b4", ku: "تەواوکردنی هەفتەی دۆزەخ", en: "Hell Week Survivor", unlocked: stats.hellDaysCompleted >= 7 },
+    { id: "b5", ku: "١٠٠٠ بارفیکس", en: "1,000 Pull-ups", unlocked: stats.totalPullups >= 1000 },
+    { id: "b6", ku: "شێری ئاوی سارد (١٠ جار)", en: "Cold Plunge Veteran", unlocked: stats.coldPlunges >= 10 },
+  ];
+}
+
+export interface GogginsPricingTier {
+  id: "free" | "warrior" | "savage";
+  nameKu: string;
+  nameEn: string;
+  priceLabel: string;
+  summaryKu: string;
+  summaryEn: string;
+  featuresKu: string[];
+  featuresEn: string[];
+}
+
+export const GOGGINS_PRICING_TIERS: GogginsPricingTier[] = [
   {
-    id: "hotel-20",
-    titleKu: "پاکێجی ٢٠ خولەکی ٢ مەتر چوارگۆشە",
-    durationMin: 20,
-    exercises: ["١٠٠ شناو", "١٥٠ سکوات", "٥ خولەک پلانک", "٥٠ بەرپیز"],
+    id: "free",
+    nameKu: "بێبەرامبەر (Free)",
+    nameEn: "Free Tier",
+    priceLabel: "$0",
+    summaryKu: "دەستپێکی بناغەی لێپرسینەوە",
+    summaryEn: "Foundational accountability",
+    featuresKu: ["Accountability Mirror + سێڵفی", "تایمەری ڕاهێنانی ئاسایی و یاسای ٤٠٪", "قاپی کوکی (Cookie Jar)"],
+    featuresEn: ["Accountability Mirror & stickers", "Basic timer & 40% Rule", "The Cookie Jar"],
   },
   {
-    id: "hotel-15",
-    titleKu: "سووڕی گەشتی ١٥ خولەکی",
-    durationMin: 15,
-    exercises: ["٤٠ سیت-ئەپ", "٤٠ لانجز", "٤٠ شناوی ئەڵماس/سادە", "٣ خولەک بەرزکردنەوەی ئەژنۆ"],
+    id: "warrior",
+    nameKu: "جەنگاوەر (Warrior)",
+    nameEn: "Warrior",
+    priceLabel: "$4.99 – $9.99 / mo",
+    summaryKu: "هەموو ئامرازەکانی جەستە و دیسیپلین",
+    summaryEn: "All discipline & torture tools",
+    featuresKu: [
+      "هەفتەی دۆزەخ، 4x4x48، Overtime و Prison Workout",
+      "بلۆکی ٥ خولەکی، چەرخی سزا و ئەلارمی دڕندانە",
+      "ڕاپۆرتی شەوانە، Focus Bunker و Pain Map",
+    ],
+    featuresEn: [
+      "Hell Week, 4x4x48, Overtime & Prison Workouts",
+      "5-Min Scheduler, Punishment Wheel & Brutal Alarm",
+      "After Action Report, Focus Bunker & Pain Map",
+    ],
+  },
+  {
+    id: "savage",
+    nameKu: "دڕندە (Savage / Goggins Tier)",
+    nameEn: "Savage / Goggins Tier",
+    priceLabel: "$14.99 – $19.99 / mo",
+    summaryKu: "هەموو ئەپەکە + AI و کامێرا و گرووپ",
+    summaryEn: "Full OS + AI + Camera + Squad",
+    featuresKu: [
+      "ڕاهێنەری زیرەکی دەستکردی Goggins AI + Burnout AI",
+      "ژماردنی شناو و سکوات بە کامێرا (AI Form Check)",
+      "گرووپی Squad، Proof Card، و ڕاپۆرتی Uncommon PDF",
+    ],
+    featuresEn: [
+      "AI Goggins Coach & Burnout vs Laziness AI",
+      "Camera AI Form & Rep Counter",
+      "Squad Accountability, Proof Card & Uncommon Report",
+    ],
   },
 ];
 
-export const GRIT_STORIES_KU = [
-  {
-    id: "grit-erbil",
-    titleKu: "ڕاکردنی ٣٠ کم لە سەرما و بارانی هەولێر",
-    descKu: "کاتێک هەمووان لە ماڵەوە بوون، بەرەبەیانی سارد نەبووە هۆی وەستان و تەواوی ٣٠ کم بڕدرا.",
-    metric: "30 KM",
-  },
-  {
-    id: "grit-pullups",
-    titleKu: "تەواوکردنی ١,٠٠٠ بارفیکس لە ٣ ڕۆژدا",
-    descKu: "بە دابەشکردنی سێتی بچووک بە بێ بیانوو و پشووی کۆنترۆڵکراو، ئامانجی ١,٠٠٠ بارفیکس تۆمار کرا.",
-    metric: "1,000 REPS",
-  },
-  {
-    id: "grit-4x4x48",
-    titleKu: "گەڕانەوە دوای پێکان بۆ 4x4x48",
-    descKu: "بە پرۆگرامی چاکبوونەوە و مۆبیلیتی ڕۆژانە، لە ٤٨ کاتژمێردا ٧٧ کیلۆمەتر بە سەرکەوتوویی تەواو کرا.",
-    metric: "77 KM / 48H",
-  },
-];
+export function isGogginsTrialActive(untilIso?: string | null, nowMs = Date.now()): {
+  active: boolean;
+  daysRemaining: number;
+} {
+  if (!untilIso) return { active: false, daysRemaining: 0 };
+  const target = Date.parse(untilIso);
+  if (!Number.isFinite(target) || target <= nowMs) {
+    return { active: false, daysRemaining: 0 };
+  }
+  return {
+    active: true,
+    daysRemaining: Math.max(1, Math.ceil((target - nowMs) / 86_400_000)),
+  };
+}

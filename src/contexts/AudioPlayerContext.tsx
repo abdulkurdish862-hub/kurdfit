@@ -43,7 +43,7 @@ export function GlobalAudioProvider({ children }: { children: ReactNode }) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: trackName || "Kurd Fit Audio",
         artist: "Kurd Fit · Background Mode",
-        album: "Goggins & Focus Studio",
+        album: "Kurd Fit Focus Studio",
       });
       navigator.mediaSession.setActionHandler("play", () => {
         void audioRef.current?.play();

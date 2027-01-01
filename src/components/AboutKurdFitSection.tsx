@@ -46,8 +46,8 @@ const PILLARS = [
     Icon: Dumbbell,
     titleKu: "هێزی جیم و چاودێریی کامێرا",
     titleEn: "Iron & Camera Tracking",
-    descKu: "هەژمارکردنی دووبارەی ٩ جوڵەی سەرەکی بە MediaPipe Pose لەگەڵ دۆخی گۆگینز.",
-    descEn: "Real-time rep counting for 9 core movements paired with Goggins discipline tools.",
+    descKu: "هەژمارکردنی خۆکاری جوڵەکان بە کامێرا لەگەڵ ڕێنماییکەری ڕۆشتن بەپێ و گوگڵ ماپس.",
+    descEn: "Real-time camera rep counting paired with Google Maps walking & pacing coach.",
   },
   {
     Icon: ShieldCheck,
@@ -77,8 +77,8 @@ const HOW_IT_WORKS_STEPS = [
     num: "03",
     titleKu: "ڕاهێنان و دیسپلین",
     titleEn: "Train & Lock In Discipline",
-    descKu: "کامێرای وەرزش و دۆخی گۆگینز لەگەڵ میوزیکی خۆت لە لوپدا بەکار بهێنە.",
-    descEn: "Use the camera rep tracker and Goggins media loop player to finish every session.",
+    descKu: "کامێرای وەرزش، ڕۆشتن بەپێ بە گوگڵ ماپس و ڕێنمایی جیم لە بەشی وەرزش بەکار بهێنە.",
+    descEn: "Use the camera rep tracker, walking map coach, and beginner gym guide to finish every session.",
   },
   {
     num: "04",
